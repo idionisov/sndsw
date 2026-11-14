@@ -114,13 +114,28 @@ class TimeWalk(ROOT.FairTask):
         self.tds0_max = getattr(options, 'tds0Max', None)
         if self.tds0_min is None or self.tds0_max is None:
             time_align = getattr(self, 'timealignment', 'new')
-            # Category I ('old'): [20.25, 24.15] ns
-            # Category II ('new'): [13.0, 15.5] ns
+            # Category I ('old'): run-dependent 3 regions
+            #   - Region 1 (early 2022): run <= 4819 -> [14.0, 17.5] ns
+            #   - Region 2 (late 2022): 4820 <= run <= 5116 -> [16.5, 20.0] ns
+            #   - Region 3 (post-interruption): 5175 <= run <= 5192 -> [5.5, 9.0] ns
+            # Category II ('new'): [11.0, 16.0] ns
             # Category III ('new+LHCsynch'): [18.5, 20.5] ns
+            try:
+                rnum = int(self.runNr)
+            except (ValueError, TypeError):
+                rnum = 0
+
             if time_align == 'old':
-                default_min, default_max = (20.25, 24.15)
+                if rnum <= 4819:
+                    default_min, default_max = (14.0, 17.5)
+                elif rnum <= 5116:
+                    default_min, default_max = (16.5, 20.0)
+                elif 5175 <= rnum <= 5192:
+                    default_min, default_max = (5.5, 9.0)
+                else:
+                    default_min, default_max = (14.0, 17.5)
             elif time_align == 'new':
-                default_min, default_max = (13.0, 15.5)
+                default_min, default_max = (11.0, 16.0)
             else:
                 default_min, default_max = (18.5, 20.5)
             if self.tds0_min is None: self.tds0_min = default_min
@@ -2029,10 +2044,22 @@ class TimeWalk(ROOT.FairTask):
         if self.tds0_min is not None and self.tds0_max is not None:
             return 1 if self.tds0_min <= t <= self.tds0_max else 0
         time_align = getattr(self, 'timealignment', 'new')
+        try:
+            rnum = int(self.runNr)
+        except (ValueError, TypeError):
+            rnum = 0
+
         if time_align == 'old':
-            default_min, default_max = (20.25, 24.15)
+            if rnum <= 4819:
+                default_min, default_max = (14.0, 17.5)
+            elif rnum <= 5116:
+                default_min, default_max = (16.5, 20.0)
+            elif 5175 <= rnum <= 5192:
+                default_min, default_max = (5.5, 9.0)
+            else:
+                default_min, default_max = (14.0, 17.5)
         elif time_align == 'new':
-            default_min, default_max = (13.0, 15.5)
+            default_min, default_max = (11.0, 16.0)
         else:
             default_min, default_max = (18.5, 20.5)
         return 1 if default_min <= t <= default_max else 0
