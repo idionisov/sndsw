@@ -119,7 +119,7 @@ class TimeWalk(ROOT.FairTask):
             #   - Region 2 (late 2022): 4820 <= run <= 5116 -> [16.5, 20.0] ns
             #   - Region 3 (post-interruption): 5175 <= run <= 5192 -> [5.5, 9.0] ns
             # Category II ('new'): [11.0, 16.0] ns
-            # Category III ('new+LHCsynch'): [18.5, 20.5] ns
+            # Category III ('new+LHCsynch'): [11.0, 23.5] ns
             try:
                 rnum = int(self.runNr)
             except (ValueError, TypeError):
@@ -137,7 +137,7 @@ class TimeWalk(ROOT.FairTask):
             elif time_align == 'new':
                 default_min, default_max = (11.0, 16.0)
             else:
-                default_min, default_max = (18.5, 20.5)
+                default_min, default_max = (11.0, 23.5)
             if self.tds0_min is None: self.tds0_min = default_min
             if self.tds0_max is None: self.tds0_max = default_max
         self.tds0_mode = None
@@ -2061,5 +2061,5 @@ class TimeWalk(ROOT.FairTask):
         elif time_align == 'new':
             default_min, default_max = (11.0, 16.0)
         else:
-            default_min, default_max = (18.5, 20.5)
+            default_min, default_max = (11.0, 23.5)
         return 1 if default_min <= t <= default_max else 0
