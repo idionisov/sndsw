@@ -10,7 +10,7 @@
 
 namespace {
      //parameters for simulating the digitized information
-     const Float_t ly_loss_params[4] = {20., 300.}; //x_0, lambda
+     const Float_t ly_loss_params[4] = {20., 114};
      const Float_t npix_to_qdc_params[4] = {0.172, -1.31, 0.006, 0.33}; // A, B, sigma_A, sigma_B
 }
 
@@ -52,7 +52,7 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
 	// Find distances from MCPoint centre to ends of fibre
         TVector3 a, b;
         TVector3 impact(V[i]->GetX(),V[i]->GetY() ,V[i]->GetZ() );
-        ScifiDet->GetSiPMPosition(V[i]->GetDetectorID(),a, b);
+        ScifiDet->GetSiPMPosition(fDetectorID,a, b);
 	     
 	Double_t distance;
 
