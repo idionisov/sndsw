@@ -372,6 +372,10 @@ class MuonReco(ROOT.FairTask) :
                self.z_plane = float(case.find('z_plane').text) if case.find('z_plane') is not None else 352.0
                self.x_area = (float(case.find('x_area_min').text), float(case.find('x_area_max').text)) if case.find('x_area_min') is not None else None
                self.y_area = (float(case.find('y_area_min').text), float(case.find('y_area_max').text)) if case.find('y_area_min') is not None else None
+               # DS hit time window [ns]: drop DS hits later than t_ref + ds_time_window, where t_ref is the
+               # ds_time_ref_rank-th earliest DS hit time of the event. 0 (default) = off.
+               self.ds_time_window = float(case.find('ds_time_window').text) if case.find('ds_time_window') is not None else 0.0
+               self.ds_time_ref_rank = int(case.find('ds_time_ref_rank').text) if case.find('ds_time_ref_rank') is not None else 1
 
                # Hough space representation
                Hspace_format_exists = False
@@ -980,6 +984,27 @@ class MuonReco(ROOT.FairTask) :
         self.build_and_fit_kalman_track(best["t1_x"], best["t1_y"], hit_collection)
         self.build_and_fit_kalman_track(best["t2_x"], best["t2_y"], hit_collection)
 
+    def late_ds_hit_indices(self):
+        """Indices of valid DS hits outside the time window (ds_time_window, ds_time_ref_rank).
+
+        A hit's time is the earliest of its recorded SiPM times (only channels that have a time;
+        indexing GetAllTimes()[ch] would return 0 for a missing channel). Data times are in TDC
+        clock cycles and are converted to ns. The reference is the ds_time_ref_rank-th earliest DS
+        hit time; hits later than reference + ds_time_window are dropped. Hits without a time are kept.
+        """
+        hit_t = {}
+        for i_hit, hit in enumerate(self.MuFilterHits):
+            if not hit.isValid() or hit.GetSystem() != 3:
+                continue
+            times = [t for _, t in hit.GetAllTimes()]
+            if times:
+                hit_t[i_hit] = min(times) if self.isMC else min(times) * 6.25
+        if not hit_t:
+            return set()
+        ordered = sorted(hit_t.values())
+        t_ref = ordered[min(max(self.ds_time_ref_rank, 1), len(ordered)) - 1]
+        return {i for i, t in hit_t.items() if t > t_ref + self.ds_time_window}
+
     def Exec(self, opt) :
         self.kalman_tracks.Clear('C')
 
@@ -998,10 +1023,14 @@ class MuonReco(ROOT.FairTask) :
                           "time": [],
                           "mask": []}
 
+        late_ds_hits = self.late_ds_hit_indices() if getattr(self, "ds_time_window", 0.0) > 0 else set()
+
         if ("us" in self.hits_to_fit) or ("ds" in self.hits_to_fit) or ("ve" in self.hits_to_fit) :
             # Loop through muon filter hits
             for i_hit, muFilterHit in enumerate(self.MuFilterHits) :
                 if not muFilterHit.isValid():
+                    continue
+                if i_hit in late_ds_hits:
                     continue
                 # Don't use veto for fitting
                 if muFilterHit.GetSystem() == 1 :
