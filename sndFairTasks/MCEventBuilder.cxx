@@ -1,4 +1,7 @@
 #include "MCEventBuilder.h"
+
+#include <algorithm>
+#include <limits>
 #include <ROOT/RRangeCast.hxx>
 #include <numeric>
 #include <TClonesArray.h>           
@@ -143,21 +146,20 @@ void MCEventBuilder::Exec(Option_t*) {
   ProcessEvent();
 }
 
-std::vector<int> MCEventBuilder::OrderedIds(const std::vector<double>& times,
-                                            double firstTime) const {
+// Absolute time-window index of each arrival time, counted from the earliest arrival time of the
+// whole event (MuFilter and SciFi). Using the same absolute index for both subsystems makes chunk k
+// contain exactly the hits with arrival times in [firstTime + k*timeWindow, firstTime + (k+1)*timeWindow).
+// (Numbering only the occupied windows of each subsystem separately would pair e.g. SciFi hits at
+// 0-25 ns with MuFilter hits at 25-50 ns or later when MuFilter has nothing in the first window.)
+std::vector<long long> MCEventBuilder::OrderedIds(const std::vector<double>& times,
+                                                  double firstTime) const {
   size_t n = times.size();
-  std::vector<long long> bins(n);
+  // Geant4 times reach ~1e21 ns (neutron captures, slow decays): clamp before converting so that
+  // the index cannot overflow; such hits all share the last window.
+  const double maxId = static_cast<double>(std::numeric_limits<long long>::max() / 2);
+  std::vector<long long> ids(n);
   for (size_t i = 0; i < n; ++i) {
-        bins[i] = static_cast<long long>((times[i] - firstTime) / timeWindow);
-    }
-
-  std::vector<int> ids(n, 0);
-  for (size_t i = 1; i < n; ++i) {
-    if ((bins[i] - bins[i - 1]) < 1) {
-        ids[i] = ids[i - 1];
-    } else {
-        ids[i] = ids[i - 1] + 1;
-    }
+    ids[i] = static_cast<long long>(std::min((times[i] - firstTime) / timeWindow, maxId));
   }
   return ids;
 }
@@ -309,9 +311,14 @@ void MCEventBuilder::ProcessEvent() {
   bool FirstEvent = true;
 
   std::vector<int> used;  
-  int i_mufi = 0, i_scifi = 0, sliceMufi = 0, sliceScifi = 0;
+  int i_mufi = 0, i_scifi = 0;
 
   while (i_mufi < (int)sortedMuArrivalTimes.size() || i_scifi < (int)sortedScifiArrivalTimes.size()) {
+    // Next time window holding any hit, shared by both subsystems
+    long long slice = std::numeric_limits<long long>::max();
+    if (i_mufi < (int)sortedMuArrivalTimes.size())       slice = std::min(slice, idsMufi[i_mufi]);
+    if (i_scifi < (int)sortedScifiArrivalTimes.size())   slice = std::min(slice, idsScifi[i_scifi]);
+
     // To avoid re-copy of points or tracks from chunk N to following chunks, one needs to free the memory
     // e.g. chunk N has points with track ids(indices) T-10, T-5, T, chunk N+1 holds points with track id T+1.
     // If memory is not de-allocated, all tracks of smaller index than T+1 will be also written to chunk N+1.
@@ -325,7 +332,7 @@ void MCEventBuilder::ProcessEvent() {
     fOutMCTrackArray->ExpandCreate(mcTrackClones.size());
 
     //Adding the mother track to the first event
-    if (sliceMufi==0 && sliceScifi==0){
+    if (slice == 0){
       ShipMCTrack* newTrack = new ((*fOutMCTrackArray)[0]) ShipMCTrack(*mcTrackClones[0]);
       // In NC neutrino events, the outgoing neutrino is also saved in the first chunk,
       // otherwise it will be lost. This is to facilitate NC event tagging in analysis.
@@ -335,7 +342,7 @@ void MCEventBuilder::ProcessEvent() {
     }
 
     //MUON FILTER POINTS CHUNKING
-    while (i_mufi < (int)sortedMuArrivalTimes.size() && idsMufi[i_mufi] == sliceMufi) {
+    while (i_mufi < (int)sortedMuArrivalTimes.size() && idsMufi[i_mufi] == slice) {
       MuFilterPoint* origMu = sortedMuPoints[i_mufi];
       muSlicePoints.push_back(origMu);
       Int_t trackID   = origMu->GetTrackID();
@@ -356,10 +363,9 @@ void MCEventBuilder::ProcessEvent() {
         ShipMCTrack* newTrack = new ((*fOutMCTrackArray)[tid]) ShipMCTrack(*mcTrackClones[tid]);  
       }
     }
-    ++sliceMufi;
 
     //SCIFI POINTS CHUNKING
-    while (i_scifi < (int)sortedScifiArrivalTimes.size() && idsScifi[i_scifi] == sliceScifi) {
+    while (i_scifi < (int)sortedScifiArrivalTimes.size() && idsScifi[i_scifi] == slice) {
       ScifiPoint* origSci = sortedScifiPoints[i_scifi];
       scifiSlicePoints.push_back(origSci);
       Int_t trackID   = origSci->GetTrackID();
@@ -380,7 +386,6 @@ void MCEventBuilder::ProcessEvent() {
         ShipMCTrack* newTrack = new ((*fOutMCTrackArray)[tid]) ShipMCTrack(*mcTrackClones[tid]);
       }
     }
-    ++sliceScifi; 
 
     //Noise Filters
     if (!(FastNoiseFilterScifi_Hits(fOutSciFiArray, siPMFibres) || FastNoiseFilterMu_Hits(fOutMufiArray))) {
