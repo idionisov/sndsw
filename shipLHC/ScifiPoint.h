@@ -38,6 +38,12 @@ class ScifiPoint : public FairMCPoint
     virtual void Print(const Option_t* opt) const;
     Int_t PdgCode() const {return fPdgCode;}
 
+    /** Visible (scintillation) energy after quenching in SCSF-78 (Poeschl et al., NIM A 988 (2021),
+     *  arXiv:2007.08366v2 Table 2 spline on ionising part + G4EmSaturation NIEL), normalised to a MIP. **/
+    Double_t GetVisibleEnergyLoss() const {return fVisibleELoss;}
+    void SetVisibleEnergyLoss(Double_t visibleELoss) {fVisibleELoss = visibleELoss;}
+    Bool_t HasVisibleEnergyLoss() const {return fVisibleELoss >= 0.;}
+
 
 /* STMRFFF
  First digit S: 		station # within the sub-detector
@@ -55,10 +61,11 @@ class ScifiPoint : public FairMCPoint
   private:
     /** Copy constructor **/
     Int_t fPdgCode;
+    Double32_t fVisibleELoss = -1.;  ///< visible energy after quenching (ShipUnit); < 0: not simulated
     ScifiPoint(const ScifiPoint& point);
     ScifiPoint operator=(const ScifiPoint& point);
 
-    ClassDef(ScifiPoint,2)
+    ClassDef(ScifiPoint,3)
 
 };
 

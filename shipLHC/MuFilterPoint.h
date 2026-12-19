@@ -38,6 +38,13 @@ class MuFilterPoint : public FairMCPoint
     
 
     Int_t PdgCode() const {return fPdgCode;}
+
+    /** Visible (scintillation) energy of the deposit after quenching, in MIP-equivalent energy (ShipUnit):
+     *  summed per simulation step by MuFilter::ProcessHits (G4EmSaturation Birks x Onsager). GetEnergyLoss() stays the
+     *  total deposited energy. Negative: not simulated (quenching not configured, or files before ClassDef 2). **/
+    Double_t GetVisibleEnergyLoss() const {return fVisibleELoss;}
+    void SetVisibleEnergyLoss(Double_t visibleELoss) {fVisibleELoss = visibleELoss;}
+    Bool_t HasVisibleEnergyLoss() const {return fVisibleELoss >= 0.;}
     
     /** Copy constructor **/
     MuFilterPoint(const MuFilterPoint& point);
@@ -48,8 +55,9 @@ class MuFilterPoint : public FairMCPoint
 
 
     Int_t fPdgCode;
-    
-    ClassDef(MuFilterPoint,1)
+    Double32_t fVisibleELoss = -1.;  ///< visible energy after quenching (ShipUnit); < 0: not simulated
+
+    ClassDef(MuFilterPoint,2)
 
 };
 

@@ -38,6 +38,17 @@
 
 #include "ShipDetectorList.h"
 #include "ShipUnit.h"
+
+#include <algorithm>
+#include <cmath>
+
+// Geant4 (scintillation quenching)
+#include "TG4StepManager.h"
+#include "G4Step.hh"
+#include "G4EmSaturation.hh"
+#include "G4EmParameters.hh"
+#include "G4LossTableManager.hh"
+#include "G4SystemOfUnits.hh"
 #include "ShipStack.h"
 
 #include <stddef.h>                     // for NULL
@@ -98,6 +109,81 @@ MuFilter::~MuFilter()
 void MuFilter::Initialize()
 {
 	FairDetector::Initialize();
+
+}
+
+void MuFilter::ConstructOpGeometry()
+{
+	// Scintillation quenching: constants of the configuration (ShipUnit). Without them no visible energy is
+	// simulated (MuFilterPoint::HasVisibleEnergyLoss false).
+	Float_t birksConstant, onsagerEtaEH, onsagerDEdxScale, mipDEdx;
+	fQuenchingEnabled = FindConfPar("MuFilter/QuenchingBirksConstant", birksConstant) &&
+	                    FindConfPar("MuFilter/QuenchingOnsagerEtaEH", onsagerEtaEH) &&
+	                    FindConfPar("MuFilter/QuenchingOnsagerDEdxScale", onsagerDEdxScale) &&
+	                    FindConfPar("MuFilter/QuenchingMipDEdx", mipDEdx) && birksConstant > 0.;
+	if (!fQuenchingEnabled) {
+		LOG(INFO) << "MuFilter: no quenching parameters (MuFilter/Quenching*), visible energy not simulated";
+		return;
+	}
+	fBirksConstant = birksConstant;
+	fOnsagerEtaEH = onsagerEtaEH;
+	fOnsagerDEdxScale = onsagerDEdxScale;
+	fMipLightYield = GetOnsagerFactor(mipDEdx) / (1. + fBirksConstant * mipDEdx);
+
+	// Birks in Geant4: the constant of the bar material (in VMC units, as ShipUnit), used by G4EmSaturation
+	TGeoMedium* scintillator = gGeoManager->GetMedium("polyvinyltoluene");
+	if (!scintillator)
+		LOG(FATAL) << "MuFilter: no medium polyvinyltoluene for the Birks constant";
+	gMC->SetMaterialProperty(scintillator->GetId(), "BIRKS_CONSTANT", fBirksConstant);
+	LOG(INFO) << "MuFilter quenching: G4EmSaturation k_B " << fBirksConstant / (ShipUnit::cm / ShipUnit::MeV)
+	          << " cm/MeV (polyvinyltoluene), Onsager eta_eh " << fOnsagerEtaEH << ", (dE/dx)_0 "
+	          << fOnsagerDEdxScale / (ShipUnit::MeV / ShipUnit::cm) << " MeV/cm, normalised at "
+	          << mipDEdx / (ShipUnit::MeV / ShipUnit::cm) << " MeV/cm (Birks x Onsager " << fMipLightYield << ")";
+}
+
+Bool_t MuFilter::FindConfPar(const TString& name, Float_t& value) const
+{
+	auto parameter = conf_floats.find(name);
+	if (parameter == conf_floats.end())
+		return kFALSE;
+	value = parameter->second;
+	return kTRUE;
+}
+
+Double_t MuFilter::GetOnsagerFactor(Double_t dEdx) const
+{
+	return 1. - fOnsagerEtaEH * std::exp(-dEdx / fOnsagerDEdxScale);
+}
+
+Double_t MuFilter::GetStepVisibleEnergyLoss()
+{
+	// Activate Birks once Geant4 physics/particles are initialized (ConstructOpGeometry runs too early)
+	if (!G4EmParameters::Instance()->BirksActive()) {
+		G4EmParameters::Instance()->SetBirksActive(true);
+		if (!G4EmParameters::Instance()->BirksActive())
+			LOG(FATAL) << "MuFilter: G4EmSaturation could not be activated";
+	}
+	// all in Geant4 units here
+	const G4Step* step = TG4StepManager::Instance()->GetStep();
+	const G4EmSaturation* saturation = G4LossTableManager::Instance()->EmSaturation();
+	// Birks as Geant4 does it: the ionising part at the step's dE/dx, NIEL (and the deposits of neutral
+	// particles) as recoil nuclei
+	const G4double birksVisible = saturation->VisibleEnergyDepositionAtAStep(step);
+	G4double visible = birksVisible;
+	// Onsager for the ionising part of charged particles; the dE/dx of recoil nuclei is far above (dE/dx)_0,
+	// where the Onsager factor is 1
+	const G4Track* track = step->GetTrack();
+	const G4double totalDeposit = step->GetTotalEnergyDeposit();
+	const G4double ionisingDeposit =
+	   totalDeposit - std::clamp(step->GetNonIonizingEnergyDeposit(), 0., totalDeposit);
+	const G4double stepLength = step->GetStepLength();
+	if (track->GetParticleDefinition()->GetPDGCharge() != 0. && ionisingDeposit > 0. && stepLength > 0.) {
+		const G4double ionisingBirksVisible = saturation->VisibleEnergyDeposition(
+		   track->GetParticleDefinition(), track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
+		const Double_t dEdx = (ionisingDeposit / CLHEP::GeV) / (stepLength / CLHEP::cm) * ShipUnit::GeV / ShipUnit::cm;
+		visible += ionisingBirksVisible * (GetOnsagerFactor(dEdx) - 1.);
+	}
+	return visible / CLHEP::GeV * ShipUnit::GeV / fMipLightYield;
 }
 
 // -----  Private method InitMedium
@@ -484,9 +570,13 @@ Bool_t  MuFilter::ProcessHits(FairVolume* vol)
 		fLength = gMC->TrackLength();
 		gMC->TrackPosition(fPos);
 		gMC->TrackMomentum(fMom);
+		fVisibleELoss = 0.;
 	}
-	// Sum energy loss for all steps in the active volume
-	fELoss += gMC->Edep();
+	// Sum energy loss for all steps in the active volume, and its visible part after quenching
+	const Double_t stepEnergyLoss = gMC->Edep();
+	fELoss += stepEnergyLoss;
+	if (fQuenchingEnabled && stepEnergyLoss > 0.)
+		fVisibleELoss += GetStepVisibleEnergyLoss();
 
 	// Create MuFilterPoint at exit of active volume
 	if ( gMC->IsTrackExiting()    ||
@@ -506,9 +596,11 @@ Bool_t  MuFilter::ProcessHits(FairVolume* vol)
 		Double_t zmean = (fPos.Z()+Pos.Z())/2. ;
 
 
-		AddHit(fTrackID,fVolumeID, TVector3(xmean, ymean,  zmean),
+		MuFilterPoint* point = AddHit(fTrackID,fVolumeID, TVector3(xmean, ymean,  zmean),
 				TVector3(fMom.Px(), fMom.Py(), fMom.Pz()), fTime, fLength,
 				fELoss, pdgCode);
+		if (fQuenchingEnabled)
+			point->SetVisibleEnergyLoss(fVisibleELoss);
 
 		// Increment number of muon det points in TParticle
 		ShipStack* stack = (ShipStack*) gMC->GetStack();

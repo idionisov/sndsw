@@ -36,7 +36,17 @@
 
 #include "TGeoUniformMagField.h"
 #include <stddef.h>                     // for NULL
+#include <algorithm>
+#include <array>
 #include <iostream>                     // for operator<<, basic_ostream, etc
+
+#include "CLHEP/Units/SystemOfUnits.h"
+#include "G4EmParameters.hh"
+#include "G4EmSaturation.hh"
+#include "G4LossTableManager.hh"
+#include "G4Step.hh"
+#include "G4Track.hh"
+#include "TG4StepManager.h"
 
 using std::cout;
 using std::endl;
@@ -92,6 +102,84 @@ Scifi::~Scifi()
 void Scifi::Initialize()
 {
     FairDetector::Initialize();
+}
+
+void Scifi::ConstructOpGeometry()
+{
+    // SCSF-78 (polystyrene): Poeschl et al., NIM A 988 (2021) / arXiv:2007.08366v2
+    // Without Scifi/Quenching* parameters, visible energy is not simulated (HasVisibleEnergyLoss() false).
+    Float_t birksConstant, mipDEdx;
+    fQuenchingEnabled = FindConfPar("Scifi/QuenchingBirksConstant", birksConstant) &&
+                        FindConfPar("Scifi/QuenchingMipDEdx", mipDEdx) && birksConstant > 0.;
+    if (!fQuenchingEnabled) {
+        LOG(INFO) << "Scifi: no quenching parameters (Scifi/Quenching*), visible energy not simulated";
+        return;
+    }
+    fBirksConstant = birksConstant;
+    fMipLightYield = GetSCSF78QuenchingFactor(mipDEdx / (ShipUnit::MeV / ShipUnit::cm));
+
+    TGeoMedium* scintillator = gGeoManager->GetMedium("Polystyrene");
+    if (!scintillator)
+        LOG(FATAL) << "Scifi: no medium Polystyrene for the Birks constant";
+    gMC->SetMaterialProperty(scintillator->GetId(), "BIRKS_CONSTANT", fBirksConstant);
+    LOG(INFO) << "Scifi quenching: SCSF-78 Table 2 spline (ionising) + G4EmSaturation k_B "
+              << fBirksConstant / (ShipUnit::cm / ShipUnit::MeV) << " cm/MeV (Polystyrene NIEL), normalised at "
+              << mipDEdx / (ShipUnit::MeV / ShipUnit::cm) << " MeV/cm (light yield " << fMipLightYield << ")";
+}
+
+Bool_t Scifi::FindConfPar(const TString& name, Float_t& value) const
+{
+    auto parameter = conf_floats.find(name);
+    if (parameter == conf_floats.end())
+        return kFALSE;
+    value = parameter->second;
+    return kTRUE;
+}
+
+Double_t Scifi::GetSCSF78QuenchingFactor(Double_t dEdxMeVcm)
+{
+    // Model-independent spline for SCSF-78 (Table 2 of arXiv:2007.08366v2)
+    static constexpr std::array<Double_t, 11> knots = {
+        0., 5., 10., 15., 20., 30., 50., 75., 100., 250., 500.
+    };
+    static constexpr std::array<Double_t, 11> vals = {
+        1.000, 0.998, 0.996, 0.962, 0.922, 0.856, 0.629, 0.419, 0.405, 0.309, 0.113
+    };
+    if (dEdxMeVcm <= knots.front()) return vals.front();
+    if (dEdxMeVcm >= knots.back()) return vals.back();
+    for (size_t i = 0; i + 1 < knots.size(); ++i) {
+        if (dEdxMeVcm <= knots[i + 1]) {
+            const Double_t t = (dEdxMeVcm - knots[i]) / (knots[i + 1] - knots[i]);
+            return vals[i] + t * (vals[i + 1] - vals[i]);
+        }
+    }
+    return vals.back();
+}
+
+Double_t Scifi::GetStepVisibleEnergyLoss()
+{
+    if (!G4EmParameters::Instance()->BirksActive()) {
+        G4EmParameters::Instance()->SetBirksActive(true);
+        if (!G4EmParameters::Instance()->BirksActive())
+            LOG(FATAL) << "Scifi: G4EmSaturation could not be activated";
+    }
+    const G4Step* step = TG4StepManager::Instance()->GetStep();
+    const G4EmSaturation* saturation = G4LossTableManager::Instance()->EmSaturation();
+    const G4double birksVisible = saturation->VisibleEnergyDepositionAtAStep(step);
+    G4double visible = birksVisible;
+
+    const G4Track* track = step->GetTrack();
+    const G4double totalDeposit = step->GetTotalEnergyDeposit();
+    const G4double ionisingDeposit =
+        totalDeposit - std::clamp(step->GetNonIonizingEnergyDeposit(), 0., totalDeposit);
+    const G4double stepLength = step->GetStepLength();
+    if (track->GetParticleDefinition()->GetPDGCharge() != 0. && ionisingDeposit > 0. && stepLength > 0.) {
+        const G4double ionisingBirksVisible = saturation->VisibleEnergyDeposition(
+            track->GetParticleDefinition(), track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
+        const Double_t dEdxMeVcm = (ionisingDeposit / CLHEP::MeV) / (stepLength / CLHEP::cm);
+        visible += ionisingDeposit * GetSCSF78QuenchingFactor(dEdxMeVcm) - ionisingBirksVisible;
+    }
+    return visible / CLHEP::GeV * ShipUnit::GeV / fMipLightYield;
 }
 
 // -----   Private method InitMedium
@@ -555,6 +643,7 @@ Bool_t  Scifi::ProcessHits(FairVolume* vol)
 	if ( gMC->IsTrackEntering() ) 
 	{
 		fELoss  = 0.;
+		fVisibleELoss = 0.;
 		fTime   = gMC->TrackTime() * 1.0e09;
 		fLength = gMC->TrackLength();
 		gMC->TrackPosition(fPos);
@@ -575,7 +664,10 @@ Bool_t  Scifi::ProcessHits(FairVolume* vol)
 
 	}
 	// Sum energy loss for all steps in the active volume
-	fELoss += gMC->Edep();
+	const Double_t stepEnergyLoss = gMC->Edep();
+	fELoss += stepEnergyLoss;
+	if (fQuenchingEnabled && stepEnergyLoss > 0.)
+		fVisibleELoss += GetStepVisibleEnergyLoss();
 
 	// Create ScifiPoint at exit of active volume
 	if ( gMC->IsTrackExiting()    ||
@@ -599,9 +691,11 @@ Last three digits F: fiber number
 		Double_t ymean = (fPos.Y()+Pos.Y())/2. ;
 		Double_t zmean = (fPos.Z()+Pos.Z())/2. ;
 
-		AddHit(fTrackID,fVolumeID, TVector3(xmean, ymean,  zmean),
+		ScifiPoint* point = AddHit(fTrackID,fVolumeID, TVector3(xmean, ymean,  zmean),
 				TVector3(fMom.Px(), fMom.Py(), fMom.Pz()), fTime, fLength,
 				fELoss, pdgCode);
+		if (fQuenchingEnabled)
+			point->SetVisibleEnergyLoss(fVisibleELoss);
 
 		// Increment number of det points in TParticle
 		ShipStack* stack = (ShipStack*) gMC->GetStack();

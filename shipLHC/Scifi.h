@@ -92,6 +92,7 @@ public:
     virtual void   PostTrack() {;}
     virtual void   PreTrack() {;}
     virtual void   BeginEvent() {;}
+    void           ConstructOpGeometry() override;
     
     
     Scifi(const Scifi&);
@@ -111,6 +112,13 @@ private:
     Double32_t     fTime;              //!  time
     Double32_t     fLength;            //!  length
     Double32_t     fELoss;             //!  energy loss
+    Double32_t     fVisibleELoss = 0.; //!  visible energy after quenching
+    Bool_t         fQuenchingEnabled = kFALSE; //!  quenching constants found in the configuration
+    Double_t       fBirksConstant = 0.;//!  Birks constant k_B of Polystyrene (ShipUnit)
+    Double_t       fMipLightYield = 1.;//!  SCSF-78 quenching factor at MIP
+    Double_t       GetStepVisibleEnergyLoss();
+    static Double_t GetSCSF78QuenchingFactor(Double_t dEdxMeVcm);
+    Bool_t         FindConfPar(const TString& name, Float_t& value) const;
     std::map<Int_t,std::map<Int_t,std::array<float, 2>>> fibresSiPM;  //! mapping of fibres to SiPM channels
     std::map<Int_t,std::map<Int_t,std::array<float, 2>>> siPMFibres;  //! inverse mapping
     std::map<Int_t,float> SiPMPos;  //! local SiPM channel position

@@ -93,6 +93,23 @@ class MuFilter : public FairDetector
 		Double32_t     fTime;              //!  time
 		Double32_t     fLength;            //!  length
 		Double32_t     fELoss;             //!  energy loss
+		Double32_t     fVisibleELoss = 0.;      //!  visible energy after quenching
+		Bool_t         fQuenchingEnabled = kFALSE; //!  quenching constants found in the configuration
+		Double_t       fBirksConstant = 0.;     //!  Birks constant k_B of the scintillator (ShipUnit)
+		Double_t       fOnsagerEtaEH = 0.;      //!  Onsager: fraction of e-h pairs that can recombine
+		Double_t       fOnsagerDEdxScale = 0.;  //!  Onsager: dE/dx scale (ShipUnit)
+		Double_t       fMipLightYield = 1.;     //!  Birks x Onsager at a MIP: normalisation of the visible energy
+
+		/** Scintillation quenching (Lega et al., NIM A 1079 (2025) 170612, EJ-200): Birks with Geant4's
+		    G4EmSaturation, with k_B set on the scintillator material here, times Onsager at the step's dE/dx **/
+		void ConstructOpGeometry() override;
+		/** visible energy of the current step, normalised to a MIP: G4EmSaturation (Birks, NIEL as recoil nuclei)
+		    times Onsager for the ionising part (Edep - NIEL) of charged particles **/
+		Double_t GetStepVisibleEnergyLoss();
+		/** Onsager factor 1 - eta_eh exp(-(dE/dx) / (dE/dx)_0) **/
+		Double_t GetOnsagerFactor(Double_t dEdx) const;
+		/** value of a configuration parameter if it is set (GetConfParF would add it with value 0) **/
+		Bool_t FindConfPar(const TString& name, Float_t& value) const;
 
 		/** container for data points */
 		TClonesArray*  fMuFilterPointCollection;

@@ -347,8 +347,9 @@ void MCEventBuilder::ProcessEvent() {
       Double_t eLoss  = origMu->GetEnergyLoss();
       Int_t pdgCode   = origMu->PdgCode();
       
-      new ((*fOutMufiArray)[fOutMufiArray->GetEntriesFast()])
+      MuFilterPoint* newMu = new ((*fOutMufiArray)[fOutMufiArray->GetEntriesFast()])
         MuFilterPoint(trackID, detID, pos, mom, time, length, eLoss, pdgCode);
+      newMu->SetVisibleEnergyLoss(origMu->GetVisibleEnergyLoss());
 
       int tid = sortedMuTrackIDs[i_mufi++];
       //MC tracks having ID=-2 are below the pre-set energy threshold (default is 100MeV) and cannot be linked to their corresponding MC point. Such tracks are not saved to the chunked events.
@@ -371,8 +372,9 @@ void MCEventBuilder::ProcessEvent() {
       Double_t eLoss  = origSci->GetEnergyLoss();
       Int_t pdgCode   = origSci->PdgCode();
 
-      new ((*fOutSciFiArray)[fOutSciFiArray->GetEntriesFast()])
+      ScifiPoint* newSci = new ((*fOutSciFiArray)[fOutSciFiArray->GetEntriesFast()])
         ScifiPoint(trackID, detID, pos, mom, time, length, eLoss, pdgCode);
+      newSci->SetVisibleEnergyLoss(origSci->GetVisibleEnergyLoss());
 
       int tid = sortedScifiTrackIDs[i_scifi++];
       //MC tracks having ID=-2 are below the pre-set energy threshold (default is 100MeV) and cannot be linked to their corresponding MC point. Such tracks are not saved to the chunked events.

@@ -140,6 +140,10 @@ with ConfigRegistry.register_config("basic") as c:
         c.Scifi.LocM410,c.Scifi.LocM411,c.Scifi.LocM412=   0.0*u.um,     0.0*u.um,          0.0*u.um
         c.Scifi.LocM500,c.Scifi.LocM501,c.Scifi.LocM502=   0.0*u.um,     0.0*u.um,          0.0*u.um
         c.Scifi.LocM510,c.Scifi.LocM511,c.Scifi.LocM512=   0.0*u.um,     0.0*u.um,          0.0*u.um
+        # scintillation quenching of SCSF-78 per simulation step (Scifi::ProcessHits): Poeschl et al.,
+        # NIM A 988 (2021) / arXiv:2007.08366v2 (Table 2 spline on ionising part + G4EmSaturation NIEL).
+        c.Scifi.QuenchingBirksConstant = 0.0132*u.cm/u.MeV
+        c.Scifi.QuenchingMipDEdx = 2.0*u.MeV/u.cm
 
         c.MuFilter = AttrDict(z=0*u.cm)
         #coordinates in local gravity based system
@@ -255,6 +259,14 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.timeResol = 150.*u.picosecond
         c.MuFilter.VandUpPropSpeed    = 13.6*u.cm/u.nanosecond
         c.MuFilter.DsPropSpeed        = 15.1*u.cm/u.nanosecond
+        # scintillation quenching of EJ-200 per simulation step (MuFilter::ProcessHits): Birks with Geant4's
+        # G4EmSaturation (k_B set on polyvinyltoluene) times Onsager, Lega et al., NIM A 1079 (2025) 170612
+        # (1/B 12.0 +- 1.3 MeV/cm with eta_H 0, eta_eh 0.853 +- 0.014, (dE/dx)_0 134 +- 6 MeV/cm); B is only valid
+        # together with Onsager. The visible energy is normalised to a MIP at 2 MeV/cm.
+        c.MuFilter.QuenchingBirksConstant = u.cm/(12.0*u.MeV)
+        c.MuFilter.QuenchingOnsagerEtaEH = 0.853
+        c.MuFilter.QuenchingOnsagerDEdxScale = 134.0*u.MeV/u.cm
+        c.MuFilter.QuenchingMipDEdx = 2.0*u.MeV/u.cm
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 
