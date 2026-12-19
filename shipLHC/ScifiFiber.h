@@ -31,7 +31,7 @@ class ScifiFiber
     Double_t nScint = 1.59;        // SCSF-78 polystyrene scintillator core refractive index
     Double_t nClad2 = 1.42;        // outer fluorinated-polymer cladding index
     Double_t nEnd = 1.00;          // dry-contact air gap index at readout end
-    Double_t nSiPM = 1.57;         // SiPM entrance window refractive index
+    Double_t nSiPM = 1.55;         // S13552 epoxy entrance window refractive index
     Double_t attLength = 467.0;    // bulk attenuation length [cm]
     Double_t lightYield = 8000.0;  // intrinsic scintillation yield [photons / MeV]
 

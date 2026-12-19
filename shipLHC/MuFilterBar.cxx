@@ -141,22 +141,42 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
     bar.scintRiseTime  = det.GetConfParOr("MuFilter/ScintRiseTime", 0.9f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     bar.scintDecayTime = det.GetConfParOr("MuFilter/ScintDecayTime", 2.1f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
 
-    auto populateSiPMAreas = [&](std::vector<Double_t>& vec) {
+    const Double_t vOverNominal = det.GetConfParOr("MuFilter/SiPMVOver", 2.7f);
+    const Double_t vOverSpread  = det.GetConfParOr("MuFilter/SiPMVOverSpread", 0.05f); // ~0.1 V typ. p-p
+
+    auto populateSiPMs = [&](std::vector<SiPM>& vec, Bool_t hasGel, Double_t nCoupling) {
         vec.clear();
         vec.reserve(std::max(0, bar.nSiPMs));
         for (Int_t j = 0; j < bar.nSiPMs; ++j) {
-            const Bool_t isSmall = (bar.subsystem == 1 && (j == 2 || j == 5));
-            if (isSmall) {
-                vec.push_back(0.04);  // 2x2 mm^2 small [cm^2]
+            SiPM s;
+            s.channelIndex = j;
+            s.isSmall = (bar.subsystem == 1 && (j == 2 || j == 5));
+            if (s.isSmall) {
+                s.area = 0.04;   // 2x2 mm^2 small [cm^2]
+                s.nCells = 1569; // 50 um pixel pitch
             } else {
-                vec.push_back(0.09);  // 3x3 mm^2 large [cm^2]
+                s.area = 0.09;   // 3x3 mm^2 large [cm^2]
+                s.nCells = 3531; // S14160/S14161-3050HS
             }
+            if (bar.nSiPMs > 1) {
+                s.posAlongEnd = (static_cast<Double_t>(j) + 0.5 - 0.5 * bar.nSiPMs) * (bar.width / bar.nSiPMs);
+            } else {
+                s.posAlongEnd = 0.;
+            }
+            s.hasGel = hasGel;
+            s.nCoupling = nCoupling;
+            Double_t vCh = vOverNominal;
+            if (vOverSpread > 0.) {
+                vCh += gRandom->Gaus(0., vOverSpread);
+            }
+            s.SetVOver(std::max(0.5, vCh));
+            vec.push_back(s);
         }
     };
 
-    populateSiPMAreas(bar.leftSiPMAreas);
+    populateSiPMs(bar.leftSiPMs, bar.hasGelLeft, bar.nEndLeft);
     if (bar.nSides > 1)
-        populateSiPMAreas(bar.rightSiPMAreas);
+        populateSiPMs(bar.rightSiPMs, bar.hasGelRight, bar.nEndRight);
 
     return bar;
 }
@@ -297,16 +317,16 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
 
 std::vector<Double_t> MuFilterBar::ChannelIncidentPhotons(Double_t nExit, Bool_t isRightEnd) const
 {
-    const std::vector<Double_t>* areas = &leftSiPMAreas;
+    const std::vector<SiPM>* sipms = &leftSiPMs;
     if (isRightEnd) {
-        areas = &rightSiPMAreas;
+        sipms = &rightSiPMs;
     }
-    std::vector<Double_t> out(areas->size(), 0.);
+    std::vector<Double_t> out(sipms->size(), 0.);
     const Double_t barArea = width * thickness;
     if (nExit <= 0. || barArea <= 0.)
         return out;
-    for (size_t i = 0; i < areas->size(); ++i)
-        out[i] = nExit * ((*areas)[i] / barArea);
+    for (size_t i = 0; i < sipms->size(); ++i)
+        out[i] = nExit * ((*sipms)[i].area / barArea);
     return out;
 }
 

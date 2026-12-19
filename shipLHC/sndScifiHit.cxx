@@ -34,11 +34,10 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
 {
      Scifi* ScifiDet = dynamic_cast<Scifi*> (gROOT->GetListOfGlobals()->FindObject("Scifi") );
      Float_t nphe_min = ScifiDet->GetConfParF("Scifi/nphe_min");
-     Float_t nphe_max = ScifiDet->GetConfParF("Scifi/nphe_max");
      Float_t timeResol = ScifiDet->GetConfParF("Scifi/timeResol") / ShipUnit::ns;
      Float_t signalSpeed = ScifiDet->GetConfParOr("Scifi/signalSpeed", 17.45f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
-     Float_t sipmPDE = ScifiDet->GetConfParOr("Scifi/SiPMPDE", 0.25f);
      const ScifiFiber& fiber = ScifiDet->GetFiber();
+     const SiPM& sipm = ScifiDet->GetSiPM();
 
      nSides   = 1;
      nSiPMs   = 1;
@@ -48,7 +47,7 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      }
 
      fDetectorID  = SiPMChan;
-     Double_t ly_total = 0;
+     Double_t totalIncidentPhotons = 0.;
      Double_t earliestToA   = 1E20;
      Double_t earliestDispersion = 0.;
      for( int i = 0; i <V.size();i++) {
@@ -70,7 +69,7 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
 
         const Double_t distCm = distance / ShipUnit::cm;
         const ScifiTransportResult transport = fiber.Transport(distCm, visibleEnergyMeV);
-        ly_total += transport.nExit * sipmPDE;
+        totalIncidentPhotons += transport.nExit;
 
         const Double_t arrival_time = V[i]->GetTime() / ShipUnit::ns + distCm / signalSpeed;
         if (arrival_time < earliestToA) {
@@ -78,20 +77,17 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
             earliestDispersion = transport.timeDispersion;
         }
      }
-     // smear the total light yield using Poisson distribution
-     ly_total= gRandom->Poisson(ly_total);
+     const SiPMResponse resp = sipm.Detect(totalIncidentPhotons);
 
-     // account for limited SiPM dyn. range
-     Float_t Npix = sipm_saturation(ly_total,nphe_max);
-     // convert Npix to QDC
-     signals[0] = npix_to_qdc(Npix);
+     // Convert effective p.e. (with S13552 104-cell saturation, CT, AP, gain spread) to QDC
+     signals[0] = npix_to_qdc(resp.nEffectivePE);
 
-     if (ly_total > nphe_min){   // nominal threshold at 3.5 p.e.
+     if (resp.nEffectivePE > nphe_min){   // nominal threshold at 3.5 p.e.
             flag=true;
       }else{
             flag=false;
       }
-      times[0] = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, timeResol));
+      times[0] = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, std::hypot(sipm.sptr, timeResol)));
 
      LOG(DEBUG) << "signal created";
 }

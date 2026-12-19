@@ -126,9 +126,7 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
          photonsPerSiPMRight = bar.ChannelIncidentPhotons(totalPhotonsRight, kTRUE);
      }
 
-     const Double_t totalTimeSpreadLeftNs = std::hypot(earliestSpreadLeftNs, electronicsTimeResolNs);
-     const Double_t totalTimeSpreadRightNs = std::hypot(earliestSpreadRightNs, electronicsTimeResolNs);
-     // Intermediate linear QDC-per-photon placeholder (SiPM PDE/gain/crosstalk & TOFPET to follow)
+     // SiPM photon-to-avalanche response with linear QDC-per-p.e. placeholder (TOFPET to follow)
      Double_t refYieldNorm = 50.0;
      if (bar.lightYield > 0.) {
          refYieldNorm = 0.005 * bar.lightYield;
@@ -142,12 +140,26 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
          }
          const Double_t qdcPerIncidentPhoton = (calibQdcPerGeV * ShipUnit::MeV) / refYieldNorm;
 
-         signals[ch] = photonsPerSiPMLeft[ch] * qdcPerIncidentPhoton;
-         times[ch] = gRandom->Gaus(earliestTimeLeftNs, totalTimeSpreadLeftNs);
+         const SiPM& sipmLeft = bar.leftSiPMs[ch];
+         Double_t nomPEPerPhotonL = 1.0;
+         if (sipmLeft.pde > 0.) {
+             nomPEPerPhotonL = sipmLeft.pde / std::max(1e-3, 1.0 - sipmLeft.pCt);
+         }
+         const SiPMResponse respLeft = sipmLeft.Detect(photonsPerSiPMLeft[ch]);
+         const Double_t chTimeSpreadLeftNs = std::hypot(earliestSpreadLeftNs, std::hypot(sipmLeft.sptr, electronicsTimeResolNs));
+         signals[ch] = respLeft.nEffectivePE * (qdcPerIncidentPhoton / nomPEPerPhotonL);
+         times[ch] = gRandom->Gaus(earliestTimeLeftNs, chTimeSpreadLeftNs);
 
          if (nSides > 1) {
-             signals[ch + nSiPMs] = photonsPerSiPMRight[ch] * qdcPerIncidentPhoton;
-             times[ch + nSiPMs] = gRandom->Gaus(earliestTimeRightNs, totalTimeSpreadRightNs);
+             const SiPM& sipmRight = bar.rightSiPMs[ch];
+             Double_t nomPEPerPhotonR = 1.0;
+             if (sipmRight.pde > 0.) {
+                 nomPEPerPhotonR = sipmRight.pde / std::max(1e-3, 1.0 - sipmRight.pCt);
+             }
+             const SiPMResponse respRight = sipmRight.Detect(photonsPerSiPMRight[ch]);
+             const Double_t chTimeSpreadRightNs = std::hypot(earliestSpreadRightNs, std::hypot(sipmRight.sptr, electronicsTimeResolNs));
+             signals[ch + nSiPMs] = respRight.nEffectivePE * (qdcPerIncidentPhoton / nomPEPerPhotonR);
+             times[ch + nSiPMs] = gRandom->Gaus(earliestTimeRightNs, chTimeSpreadRightNs);
          }
      }
      flag = true;

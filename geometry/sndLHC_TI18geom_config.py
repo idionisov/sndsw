@@ -167,7 +167,9 @@ with ConfigRegistry.register_config("basic") as c:
         c.Scifi.ScintRefractiveIndex = 1.59
         c.Scifi.Clad2RefractiveIndex = 1.42
         c.Scifi.EndRefractiveIndex = 1.00
-        c.Scifi.SiPMRefractiveIndex = 1.57
+        c.Scifi.SiPMRefractiveIndex = 1.55
+        c.Scifi.SiPMVOver = 3.5
+        c.Scifi.SiPMNCells = 104
         c.Scifi.BulkAttenuationLength = 467.0 * u.cm
         c.Scifi.ScintLightYield = 8000.0 / u.MeV
         c.Scifi.WallReflectivity = 0.99961

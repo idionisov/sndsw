@@ -3,6 +3,7 @@
 
 #include <vector>
 #include "Rtypes.h"
+#include "SiPM.h"
 
 class MuFilter;
 
@@ -46,8 +47,8 @@ class MuFilterBar
     Bool_t   hasGelLeft = kTRUE; // optical gel present at left/top end
     Bool_t   hasGelRight = kTRUE;// optical gel present at right/bottom end
 
-    std::vector<Double_t> leftSiPMAreas;  ///< active SiPM areas [cm^2] on left/top end
-    std::vector<Double_t> rightSiPMAreas; ///< active SiPM areas [cm^2] on right end (empty if nSides == 1)
+    std::vector<SiPM> leftSiPMs;   // SiPMs on left/top end
+    std::vector<SiPM> rightSiPMs;  // SiPMs on right end (empty if nSides == 1)
 
     // Construct a MuFilterBar for detID from MuFilter configuration parameters. 
     static MuFilterBar FromDetID(const MuFilter& det, Int_t detID);

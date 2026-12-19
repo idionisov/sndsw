@@ -12,6 +12,7 @@
 #include "TVector3.h"
 #include "TLorentzVector.h"
 #include "ScifiFiber.h"
+#include "SiPM.h"
 
 class ScifiPoint;
 class FairVolume;
@@ -62,6 +63,14 @@ public:
             fFiberInit = kTRUE;
         }
         return fFiber;
+    }
+    const SiPM& GetSiPM() const {
+        if (!fSiPMInit) {
+            fSiPM = SiPM::MakeS13552(GetConfParOr("Scifi/SiPMVOver", 3.5f));
+            fSiPM.nCells = static_cast<Int_t>(GetConfParOr("Scifi/SiPMNCells", 104.0f));
+            fSiPMInit = kTRUE;
+        }
+        return fSiPM;
     }
     Int_t       GetConfParI(TString name){return conf_ints[name];}
     TString  GetConfParS(TString name){return conf_strings[name];}
@@ -155,6 +164,8 @@ private:
     bool alignment_init;
     mutable ScifiFiber fFiber;         //! cached optical fiber model
     mutable Bool_t fFiberInit = kFALSE;//!
+    mutable SiPM fSiPM;                //! cached S13552 SiPM model
+    mutable Bool_t fSiPMInit = kFALSE; //!
 protected:
     
     Int_t InitMedium(const char* name);
