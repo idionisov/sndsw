@@ -150,6 +150,32 @@ Bool_t MuFilter::FindConfPar(const TString& name, Float_t& value) const
 	return kTRUE;
 }
 
+Float_t MuFilter::GetConfParOr(const TString& name, Float_t fallback) const
+{
+	auto it = conf_floats.find(name);
+	if (it != conf_floats.end()) {
+		return it->second;
+	}
+	return fallback;
+}
+
+Int_t MuFilter::GetConfParIOr(const TString& name, Int_t fallback) const
+{
+	auto it = conf_ints.find(name);
+	if (it != conf_ints.end()) {
+		return it->second;
+	}
+	return fallback;
+}
+
+const MuFilterBar& MuFilter::GetBar(Int_t detID) const
+{
+	auto it = fBars.find(detID);
+	if (it == fBars.end())
+		it = fBars.emplace(detID, MuFilterBar::FromDetID(*this, detID)).first;
+	return it->second;
+}
+
 Double_t MuFilter::GetOnsagerFactor(Double_t dEdx) const
 {
 	return 1. - fOnsagerEtaEH * std::exp(-dEdx / fOnsagerDEdxScale);

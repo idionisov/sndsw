@@ -1,6 +1,9 @@
 #include "MuFilterHit.h"
 #include "MuFilter.h"
+#include "MuFilterBar.h"
 #include "ShipUnit.h"
+#include <algorithm>
+#include <cmath>
 #include "TROOT.h"
 #include "FairRunSim.h"
 #include "TGeoNavigator.h"
@@ -42,86 +45,113 @@ MuFilterHit::MuFilterHit(Int_t detID,Int_t nP,Int_t nS)
 
 
 // -----   constructor from MuFilterPoint   ------------------------------------------
-MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> V)
+MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
   : SndlhcHit()
 {
-     MuFilter* MuFilterDet = dynamic_cast<MuFilter*> (gROOT->GetListOfGlobals()->FindObject("MuFilter"));
-     // get parameters from the MuFilter detector for simulating the digitized information
-     nSiPMs  = MuFilterDet->GetnSiPMs(detID);
-     nSides = MuFilterDet->GetnSides(detID);
+     MuFilter* muFilterDet = dynamic_cast<MuFilter*>(gROOT->GetListOfGlobals()->FindObject("MuFilter"));
+     nSiPMs = muFilterDet->GetnSiPMs(detID);
+     nSides = muFilterDet->GetnSides(detID);
 
-     Float_t timeResol = MuFilterDet->GetConfParF("MuFilter/timeResol");
+     const Float_t electronicsTimeResolNs = muFilterDet->GetConfParF("MuFilter/timeResol") / ShipUnit::ns;
+     const Double_t effPropSpeedGelCmNs = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedGel", 13.75f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
+     const Double_t effPropSpeedAirCmNs = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedAir", 14.60f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
+     const Int_t subsystem = static_cast<Int_t>(std::floor(detID / 10000.));
 
-     Float_t attLength=0;
-     Float_t siPMcalibration=0;
-     Float_t siPMcalibrationS=0;
-     Float_t propspeed =0;
-     if (floor(detID/10000)==3) { 
-              if (nSides==2){attLength = MuFilterDet->GetConfParF("MuFilter/DsAttenuationLength");}
-              else                    {attLength = MuFilterDet->GetConfParF("MuFilter/DsTAttenuationLength");}
-              siPMcalibration = MuFilterDet->GetConfParF("MuFilter/DsSiPMcalibration");
-              propspeed = MuFilterDet->GetConfParF("MuFilter/DsPropSpeed");
-     }
-     else { 
-              if (floor(detID/10000)==1 && nSides==1){
-                 // top readout with mirror on bottom
-                 attLength = 2*MuFilterDet->GetConfParF("MuFilter/VTAttenuationLength");
-              }
-              else {attLength = MuFilterDet->GetConfParF("MuFilter/VandUpAttenuationLength");}
-              siPMcalibration = MuFilterDet->GetConfParF("MuFilter/VandUpSiPMcalibrationL");
-              siPMcalibrationS = MuFilterDet->GetConfParF("MuFilter/VandUpSiPMcalibrationS");
-              propspeed = MuFilterDet->GetConfParF("MuFilter/VandUpPropSpeed");
+     Float_t sipmCalibrationLarge = 0.;
+     Float_t sipmCalibrationSmall = 0.;
+     if (subsystem == 3) {
+         sipmCalibrationLarge = muFilterDet->GetConfParF("MuFilter/DsSiPMcalibration");
+     } else {
+         sipmCalibrationLarge = muFilterDet->GetConfParF("MuFilter/VandUpSiPMcalibrationL");
+         sipmCalibrationSmall = muFilterDet->GetConfParF("MuFilter/VandUpSiPMcalibrationS");
      }
 
-     for (unsigned int j=0; j<16; ++j){
-        signals[j] = -1;
-        times[j]    =-1;
+     for (unsigned int ch = 0; ch < 16; ++ch) {
+         signals[ch] = -1;
+         times[ch] = -1;
      }
-     LOG(DEBUG) << "detid "<<detID<< " size "<<nSiPMs<< "  side "<<nSides;
+     LOG(DEBUG) << "detid " << detID << " size " << nSiPMs << " side " << nSides;
 
-     fDetectorID  = detID;
-     Float_t signalLeft    = 0;
-     Float_t signalRight = 0;
-     Float_t earliestToAL = 1E20;
-     Float_t earliestToAR = 1E20;
-     for(auto p = std::begin(V); p!= std::end(V); ++p) {
+     fDetectorID = detID;
+     const MuFilterBar& bar = muFilterDet->GetBar(detID);
 
-        Double_t signal = (*p)->GetEnergyLoss();
-     
-      // Find distances from MCPoint centre to ends of bar 
-        TVector3 vLeft,vRight;
-        TVector3 impact((*p)->GetX(),(*p)->GetY() ,(*p)->GetZ() );
-        MuFilterDet->GetPosition(fDetectorID,vLeft, vRight);
-        Double_t distance_Left    =  (vLeft-impact).Mag();
-        Double_t distance_Right =  (vRight-impact).Mag();
-        // Simple model: divide signal between nSides
-        signalLeft+=signal/nSides*TMath::Exp(-distance_Left/attLength);
-        signalRight+=signal/nSides*TMath::Exp(-distance_Right/attLength);
+     Double_t totalPhotonsLeft = 0.;
+     Double_t totalPhotonsRight = 0.;
+     Double_t earliestTimeLeftNs = 1e20;
+     Double_t earliestTimeRightNs = 1e20;
+     Double_t earliestSpreadLeftNs = 0.;
+     Double_t earliestSpreadRightNs = 0.;
 
-      // for the timing, find earliest particle and smear with time resolution
-        Double_t ptime    = (*p)->GetTime();
-        Double_t t_Left    = ptime + distance_Left/propspeed;
-        Double_t t_Right = ptime + distance_Right/propspeed;
-        if ( t_Left <earliestToAL){earliestToAL = t_Left ;}
-        if ( t_Right <earliestToAR){earliestToAR = t_Right ;}
-     } 
-     // shortSiPM = {3,6,11,14,19,22,27,30,35,38,43,46,51,54,59,62,67,70,75,78}; - counting from 1!
-     // In the SndlhcHit class the 'signals' array starts from 0.
-     for (unsigned int j=0; j<nSiPMs; ++j){
-        if ( floor(detID/10000)==2 && (j==2 or j==5)){                 // only US has small SiPMs
-           signals[j] = signalLeft/float(nSiPMs) * siPMcalibrationS;   // most simplest model, divide signal individually. Small SiPMS special: set signal to zero
-           times[j] = gRandom->Gaus(earliestToAL, timeResol);
-        }else{
-           signals[j] = signalLeft/float(nSiPMs) * siPMcalibration;   // most simplest model, divide signal individually. 
-           times[j] = gRandom->Gaus(earliestToAL, timeResol);
-        }
-        if (nSides>1){ 
-            signals[j+nSiPMs] = signalRight/float(nSiPMs) * siPMcalibration;   // most simplest model, divide signal individually.
-            times[j+nSiPMs] = gRandom->Gaus(earliestToAR, timeResol);
-        }
+     TVector3 leftEndPos, rightEndPos;
+     muFilterDet->GetPosition(fDetectorID, leftEndPos, rightEndPos);
+
+     Double_t effSpeedLeftCmNs = effPropSpeedAirCmNs;
+     if (bar.hasGelLeft) {
+         effSpeedLeftCmNs = effPropSpeedGelCmNs;
+     }
+     Double_t effSpeedRightCmNs = effPropSpeedAirCmNs;
+     if (bar.hasGelRight) {
+         effSpeedRightCmNs = effPropSpeedGelCmNs;
+     }
+
+     for (const MuFilterPoint* point : mcPoints) {
+         const Double_t visibleEnergyMeV = point->GetEnergyLoss() / ShipUnit::MeV;
+         const TVector3 hitPos(point->GetX(), point->GetY(), point->GetZ());
+         const Double_t distToLeftCm = (leftEndPos - hitPos).Mag() / ShipUnit::cm;
+         const Double_t distToRightCm = (rightEndPos - hitPos).Mag() / ShipUnit::cm;
+         const Double_t hitTimeNs = point->GetTime() / ShipUnit::ns;
+
+         const LightTransportResult transportLeft = bar.Transport(distToLeftCm, visibleEnergyMeV, kFALSE);
+         totalPhotonsLeft += transportLeft.nExit;
+         const Double_t arrivalLeftNs = hitTimeNs + distToLeftCm / effSpeedLeftCmNs;
+         if (arrivalLeftNs < earliestTimeLeftNs) {
+             earliestTimeLeftNs = arrivalLeftNs;
+             earliestSpreadLeftNs = transportLeft.timeDispersion;
+         }
+
+         if (nSides > 1) {
+             const LightTransportResult transportRight = bar.Transport(distToRightCm, visibleEnergyMeV, kTRUE);
+             totalPhotonsRight += transportRight.nExit;
+             const Double_t arrivalRightNs = hitTimeNs + distToRightCm / effSpeedRightCmNs;
+             if (arrivalRightNs < earliestTimeRightNs) {
+                 earliestTimeRightNs = arrivalRightNs;
+                 earliestSpreadRightNs = transportRight.timeDispersion;
+             }
+         }
+     }
+
+     const std::vector<Double_t> photonsPerSiPMLeft = bar.ChannelIncidentPhotons(totalPhotonsLeft, kFALSE);
+     std::vector<Double_t> photonsPerSiPMRight;
+     if (nSides > 1) {
+         photonsPerSiPMRight = bar.ChannelIncidentPhotons(totalPhotonsRight, kTRUE);
+     }
+
+     const Double_t totalTimeSpreadLeftNs = std::hypot(earliestSpreadLeftNs, electronicsTimeResolNs);
+     const Double_t totalTimeSpreadRightNs = std::hypot(earliestSpreadRightNs, electronicsTimeResolNs);
+     // Intermediate linear QDC-per-photon placeholder (SiPM PDE/gain/crosstalk & TOFPET to follow)
+     Double_t refYieldNorm = 50.0;
+     if (bar.lightYield > 0.) {
+         refYieldNorm = 0.005 * bar.lightYield;
+     }
+
+     for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
+         const Bool_t isSmallSiPM = (subsystem == 2 && (ch == 2 || ch == 5));
+         Double_t calibQdcPerGeV = sipmCalibrationLarge;
+         if (isSmallSiPM) {
+             calibQdcPerGeV = sipmCalibrationSmall;
+         }
+         const Double_t qdcPerIncidentPhoton = (calibQdcPerGeV * ShipUnit::MeV) / refYieldNorm;
+
+         signals[ch] = photonsPerSiPMLeft[ch] * qdcPerIncidentPhoton;
+         times[ch] = gRandom->Gaus(earliestTimeLeftNs, totalTimeSpreadLeftNs);
+
+         if (nSides > 1) {
+             signals[ch + nSiPMs] = photonsPerSiPMRight[ch] * qdcPerIncidentPhoton;
+             times[ch + nSiPMs] = gRandom->Gaus(earliestTimeRightNs, totalTimeSpreadRightNs);
+         }
      }
      flag = true;
-     for (Int_t i=0;i<16;i++){fMasked[i]=kFALSE;}
+     for (Int_t i = 0; i < 16; ++i) { fMasked[i] = kFALSE; }
      LOG(DEBUG) << "signal created";
 }
 

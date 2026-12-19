@@ -41,6 +41,8 @@ Scifi.cxx
 ScifiPoint.cxx
 SiPMqdcCalibrationConstants.cxx
 MuFilter.cxx
+MuFilterBar.cxx
+ScifiFiber.cxx
 MuFilterPoint.cxx
 MuFilterHit.cxx
 sndScifiHit.cxx

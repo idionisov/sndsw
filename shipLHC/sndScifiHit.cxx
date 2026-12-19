@@ -1,5 +1,8 @@
 #include "sndScifiHit.h"
 #include "Scifi.h"
+#include "ScifiFiber.h"
+#include "ShipUnit.h"
+#include <cmath>
 #include "TROOT.h"
 #include "FairRunSim.h"
 #include "TGeoNavigator.h"
@@ -32,9 +35,11 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      Scifi* ScifiDet = dynamic_cast<Scifi*> (gROOT->GetListOfGlobals()->FindObject("Scifi") );
      Float_t nphe_min = ScifiDet->GetConfParF("Scifi/nphe_min");
      Float_t nphe_max = ScifiDet->GetConfParF("Scifi/nphe_max");
-     Float_t timeResol = ScifiDet->GetConfParF("Scifi/timeResol");
-     Float_t signalSpeed = ScifiDet->GetConfParF("Scifi/signalSpeed");
-     
+     Float_t timeResol = ScifiDet->GetConfParF("Scifi/timeResol") / ShipUnit::ns;
+     Float_t signalSpeed = ScifiDet->GetConfParOr("Scifi/signalSpeed", 17.45f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
+     Float_t sipmPDE = ScifiDet->GetConfParOr("Scifi/SiPMPDE", 0.25f);
+     const ScifiFiber& fiber = ScifiDet->GetFiber();
+
      nSides   = 1;
      nSiPMs   = 1;
      for (unsigned int j=0; j<16; ++j){
@@ -43,40 +48,35 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      }
 
      fDetectorID  = SiPMChan;
-     Float_t ly_total = 0;
-     Float_t earliestToA   = 1E20;
+     Double_t ly_total = 0;
+     Double_t earliestToA   = 1E20;
+     Double_t earliestDispersion = 0.;
      for( int i = 0; i <V.size();i++) {
-        
-        Double_t signal = V[i]->GetEnergyLoss()*W[i];
+
+        const Double_t visibleEnergyMeV = (V[i]->GetEnergyLoss() * W[i]) / ShipUnit::MeV;
 
 	// Find distances from MCPoint centre to ends of fibre
         TVector3 a, b;
         TVector3 impact(V[i]->GetX(),V[i]->GetY() ,V[i]->GetZ() );
         ScifiDet->GetSiPMPosition(V[i]->GetDetectorID(),a, b);
-	     
+
 	Double_t distance;
-
 	bool verticalHit = int(fDetectorID/100000)%10 == 1;
-
-	// Calculate distance from energy deposit to SiPM.
-	// Vertical
 	if (verticalHit) {
 	  distance = (b - impact).Mag();
-	  // Horizontal
 	} else {
 	  distance = (impact - a).Mag();
 	}
 
-	// convert energy deposit to light yield (here Np.e. == avg. N fired pixels)
-        Float_t ly = signal*1E+6*0.16; //0.16 p.e per 1 keV
-        // account for the light attenuation in the fibers
-        ly*= ly_loss(distance);
-	ly_total+= ly;
-	
-	// for the timing, find earliest light to arrive at SiPM and smear with time resolution
-	Float_t arrival_time = V[i]->GetTime() + distance/signalSpeed;
-	if (arrival_time < earliestToA){earliestToA = arrival_time;}
-	
+        const Double_t distCm = distance / ShipUnit::cm;
+        const ScifiTransportResult transport = fiber.Transport(distCm, visibleEnergyMeV);
+        ly_total += transport.nExit * sipmPDE;
+
+        const Double_t arrival_time = V[i]->GetTime() / ShipUnit::ns + distCm / signalSpeed;
+        if (arrival_time < earliestToA) {
+            earliestToA = arrival_time;
+            earliestDispersion = transport.timeDispersion;
+        }
      }
      // smear the total light yield using Poisson distribution
      ly_total= gRandom->Poisson(ly_total);
@@ -85,13 +85,13 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      Float_t Npix = sipm_saturation(ly_total,nphe_max);
      // convert Npix to QDC
      signals[0] = npix_to_qdc(Npix);
-     
+
      if (ly_total > nphe_min){   // nominal threshold at 3.5 p.e.
             flag=true;
       }else{
             flag=false;
       }
-      times[0] = gRandom->Gaus(earliestToA, timeResol);
+      times[0] = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, timeResol));
 
      LOG(DEBUG) << "signal created";
 }

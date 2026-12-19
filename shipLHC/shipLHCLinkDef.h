@@ -11,6 +11,10 @@
 #pragma link C++ class EmulsionDetContFact+;
 #pragma link C++ class Scifi+;
 #pragma link C++ class ScifiPoint+;
+#pragma link C++ struct LightTransportResult+;
+#pragma link C++ class MuFilterBar+;
+#pragma link C++ struct ScifiTransportResult+;
+#pragma link C++ class ScifiFiber+;
 #pragma link C++ class MuFilter+;
 #pragma link C++ class MuFilterPoint+;
 #pragma link C++ class MuFilterHit+;

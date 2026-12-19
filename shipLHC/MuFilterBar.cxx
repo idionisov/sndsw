@@ -1,0 +1,324 @@
+#include "MuFilterBar.h"
+#include "MuFilter.h"
+#include "ShipUnit.h"
+#include "FairLogger.h"
+#include "TRandom.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace {
+constexpr Double_t kSpeedOfLightCmNs = 29.9792458;
+constexpr Double_t kPi = 3.14159265358979323846;
+
+Double_t fresnelTransmission(Double_t n1, Double_t n2, Double_t mu)
+{
+    if (n1 <= 0. || n2 <= 0. || mu <= 0.)
+        return 0.;
+    const Double_t sinAlpha = std::sqrt(std::max(0., 1.0 - mu * mu));
+    const Double_t sinTt = (n1 / n2) * sinAlpha;
+    if (sinTt >= 1.0)
+        return 0.;
+    const Double_t cosTt = std::sqrt(1.0 - sinTt * sinTt);
+    const Double_t rs = (n1 * mu - n2 * cosTt) / (n1 * mu + n2 * cosTt);
+    const Double_t rp = (n1 * cosTt - n2 * mu) / (n1 * cosTt + n2 * mu);
+    return 1.0 - 0.5 * (rs * rs + rp * rp);
+}
+}
+
+MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
+{
+    MuFilterBar bar;
+    bar.detID = detID;
+    bar.subsystem = static_cast<Int_t>(std::floor(detID / 10000.)) - 1;
+    bar.nSiPMs = const_cast<MuFilter&>(det).GetnSiPMs(detID);
+    bar.nSides = const_cast<MuFilter&>(det).GetnSides(detID);
+
+    // Dimensions from active geometry config (TI18 vs TB23)
+    if (bar.subsystem == 0) {
+        if (detID >= 12000) {
+            bar.length    = det.GetConfParOr("MuFilter/Veto3BarY", 0.f) / ShipUnit::cm;
+            bar.width     = det.GetConfParOr("MuFilter/Veto3BarX", 0.f) / ShipUnit::cm;
+            bar.thickness = det.GetConfParOr("MuFilter/Veto3BarZ", 0.f) / ShipUnit::cm;
+        } else {
+            bar.length    = det.GetConfParOr("MuFilter/VetoBarX", 0.f) / ShipUnit::cm;
+            bar.width     = det.GetConfParOr("MuFilter/VetoBarY", 0.f) / ShipUnit::cm;
+            bar.thickness = det.GetConfParOr("MuFilter/VetoBarZ", 0.f) / ShipUnit::cm;
+        }
+    } else if (bar.subsystem == 1) {
+        bar.length    = det.GetConfParOr("MuFilter/UpstreamBarX", 0.f) / ShipUnit::cm;
+        bar.width     = det.GetConfParOr("MuFilter/UpstreamBarY", 0.f) / ShipUnit::cm;
+        bar.thickness = det.GetConfParOr("MuFilter/UpstreamBarZ", 0.f) / ShipUnit::cm;
+    } else if (bar.subsystem == 2) {
+        if (detID % 1000 > 59) {
+            bar.length    = det.GetConfParOr("MuFilter/DownstreamBarY_ver", 0.f) / ShipUnit::cm;
+            bar.width     = det.GetConfParOr("MuFilter/DownstreamBarX_ver", 0.f) / ShipUnit::cm;
+            bar.thickness = det.GetConfParOr("MuFilter/DownstreamBarZ_ver", 0.f) / ShipUnit::cm;
+        } else {
+            bar.length    = det.GetConfParOr("MuFilter/DownstreamBarX", 0.f) / ShipUnit::cm;
+            bar.width     = det.GetConfParOr("MuFilter/DownstreamBarY", 0.f) / ShipUnit::cm;
+            bar.thickness = det.GetConfParOr("MuFilter/DownstreamBarZ", 0.f) / ShipUnit::cm;
+        }
+    } else {
+        LOG(FATAL) << "MuFilterBar::FromDetID: unknown subsystem for detID " << detID;
+    }
+
+    // Optical constants (fall back to EJ-200 defaults if omitted)
+    bar.nScint     = det.GetConfParOr("MuFilter/ScintRefractiveIndex", 1.58f);
+    bar.nAir       = det.GetConfParOr("MuFilter/AirRefractiveIndex", 1.00f);
+    bar.attLength  = det.GetConfParOr("MuFilter/BulkAttenuationLength", 380.0f * Float_t(ShipUnit::cm)) / ShipUnit::cm;
+    bar.lightYield = det.GetConfParOr("MuFilter/ScintLightYield", 10000.0f / Float_t(ShipUnit::MeV)) * ShipUnit::MeV;
+
+    const Double_t nGel = det.GetConfParOr("MuFilter/GelRefractiveIndex", 1.46f);
+    const Double_t nAir = det.GetConfParOr("MuFilter/AirRefractiveIndex", 1.00f);
+    bar.nSiPM = det.GetConfParOr("MuFilter/SiPMRefractiveIndex", 1.57f);
+
+    // Per-plane, per-end gel flags (TI18 defaults)
+    const Int_t plane = (detID / 1000) % 10;
+    Bool_t hasGelL = kTRUE;
+    Bool_t hasGelR = kTRUE;
+    if (bar.subsystem == 0) {
+        if (plane >= 2) {
+            hasGelL = (det.GetConfParIOr("MuFilter/Veto3HasGelLeft", 0) != 0);
+            hasGelR = kFALSE;
+        } else {
+            hasGelL = (det.GetConfParIOr("MuFilter/VetoHasGelLeft", 1) != 0);
+            hasGelR = (det.GetConfParIOr("MuFilter/VetoHasGelRight", 1) != 0);
+        }
+    } else if (bar.subsystem == 1) {
+        Int_t defL = 0;
+        if (plane == 1 || plane == 3 || plane == 4) {
+            defL = 1;
+        }
+        Int_t defR = 0;
+        if (plane == 0 || plane == 2) {
+            defR = 1;
+        }
+        const std::string pStr = std::to_string(plane);
+        hasGelL = (det.GetConfParIOr(("MuFilter/Upstream" + pStr + "HasGelLeft").c_str(), defL) != 0);
+        hasGelR = (det.GetConfParIOr(("MuFilter/Upstream" + pStr + "HasGelRight").c_str(), defR) != 0);
+    } else if (bar.subsystem == 2) {
+        hasGelL = (det.GetConfParIOr("MuFilter/DownstreamHasGelLeft", 0) != 0);
+        hasGelR = (det.GetConfParIOr("MuFilter/DownstreamHasGelRight", 0) != 0);
+    }
+
+    bar.hasGelLeft = hasGelL;
+    if (hasGelL) {
+        bar.nEndLeft = nGel;
+    } else {
+        bar.nEndLeft = nAir;
+    }
+    if (bar.nSides > 1) {
+        bar.hasGelRight = hasGelR;
+    } else {
+        bar.hasGelRight = kFALSE;
+    }
+    if (bar.hasGelRight) {
+        bar.nEndRight = nGel;
+    } else {
+        bar.nEndRight = nAir;
+    }
+
+    if (bar.subsystem == 0) {
+        bar.wallReflectivity = det.GetConfParOr("MuFilter/VetoWallReflectivity", 0.9902f);
+        if (plane >= 2) {
+            bar.farMirrorRefl = det.GetConfParOr("MuFilter/Veto3FarMirrorReflectivity", 1.00f);
+        } else {
+            bar.farMirrorRefl = det.GetConfParOr("MuFilter/Veto12FarMirrorReflectivity", 0.53f);
+        }
+    } else if (bar.subsystem == 1) {
+        bar.wallReflectivity = det.GetConfParOr("MuFilter/UpstreamWallReflectivity", 0.9987f);
+        bar.farMirrorRefl = det.GetConfParOr("MuFilter/UpstreamFarMirrorReflectivity", 0.0f);
+    } else if (bar.subsystem == 2) {
+        bar.wallReflectivity = det.GetConfParOr("MuFilter/DownstreamWallReflectivity", 0.9956f);
+        if (detID % 1000 > 59) {
+            bar.farMirrorRefl = det.GetConfParOr("MuFilter/DownstreamVFarMirrorReflectivity", 0.90f);
+        } else {
+            bar.farMirrorRefl = det.GetConfParOr("MuFilter/DownstreamHFarMirrorReflectivity", 0.40f);
+        }
+    }
+    bar.scintRiseTime  = det.GetConfParOr("MuFilter/ScintRiseTime", 0.9f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+    bar.scintDecayTime = det.GetConfParOr("MuFilter/ScintDecayTime", 2.1f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+
+    auto populateSiPMAreas = [&](std::vector<Double_t>& vec) {
+        vec.clear();
+        vec.reserve(std::max(0, bar.nSiPMs));
+        for (Int_t j = 0; j < bar.nSiPMs; ++j) {
+            const Bool_t isSmall = (bar.subsystem == 1 && (j == 2 || j == 5));
+            if (isSmall) {
+                vec.push_back(0.04);  // 2x2 mm^2 small [cm^2]
+            } else {
+                vec.push_back(0.09);  // 3x3 mm^2 large [cm^2]
+            }
+        }
+    };
+
+    populateSiPMAreas(bar.leftSiPMAreas);
+    if (bar.nSides > 1)
+        populateSiPMAreas(bar.rightSiPMAreas);
+
+    return bar;
+}
+
+LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEnergyMeV, Bool_t isRightEnd) const
+{
+    LightTransportResult res;
+    if (visibleEnergyMeV <= 0. || nScint <= 0. || attLength <= 0.)
+        return res;
+
+    const Double_t d = std::max(0., distCm);
+    Double_t nOut;
+    Double_t nFar;
+    if (isRightEnd) {
+        nOut = nEndRight;
+        nFar = nEndLeft;
+    } else {
+        nOut = nEndLeft;
+        nFar = nEndRight;
+    }
+    const Bool_t includeFarReflection = (length > 0. && (farMirrorRefl >= 0. || nFar > 0.));
+    Double_t dBwd = 0.;
+    if (includeFarReflection) {
+        dBwd = 2.0 * std::max(0., length - d) + d;
+    }
+    const Double_t ratioAir = std::min(1.0, nAir / nScint);
+    const Double_t cosTc = std::sqrt(1.0 - ratioAir * ratioAir);
+    const Double_t vMat = kSpeedOfLightCmNs / nScint;
+    const Bool_t useWallLoss = (wallReflectivity > 0. && wallReflectivity < 1.0 && width > 0. && thickness > 0.);
+    Double_t logRWall = 0.;
+    if (useWallLoss) {
+        logRWall = std::log(wallReflectivity);
+    }
+
+    // 128-point midpoint quadrature over forward direction cosine mu = cos(alpha) in (0, 1]
+    constexpr Int_t nBins = 128;
+    constexpr Int_t nPhiBins = 16;
+    const Double_t dMu = 1.0 / nBins;
+
+    Double_t sumW = 0.;
+    Double_t sumWT = 0.;
+    Double_t sumWT2 = 0.;
+
+    for (Int_t i = 0; i < nBins; ++i) {
+        const Double_t mu = (i + 0.5) * dMu;
+        const Double_t sinAlpha = std::sqrt(std::max(0., 1.0 - mu * mu));
+
+        // 3D rectangular-bar azimuthal trapping domain phi in [phi0, pi/2 - phi0]
+        Double_t phi0 = 0.;
+        Double_t fPhi = 0.;
+        if (sinAlpha <= cosTc) {
+            phi0 = 0.;
+            fPhi = 1.0;
+        } else if (sinAlpha < std::sqrt(2.0) * cosTc) {
+            const Double_t arg = std::clamp(cosTc / sinAlpha, -1.0, 1.0);
+            phi0 = std::acos(arg);
+            fPhi = std::max(0., 1.0 - (4.0 / kPi) * phi0);
+        }
+        if (fPhi <= 0.)
+            continue;
+
+        const Double_t T12 = fresnelTransmission(nScint, nOut, mu);
+        if (T12 <= 0.)
+            continue;
+        Double_t T = T12;
+        if (nSiPM > 0.) {
+            const Double_t sinTt = (nScint / nOut) * sinAlpha;
+            const Double_t cosTt = std::sqrt(std::max(0., 1.0 - sinTt * sinTt));
+            T *= fresnelTransmission(nOut, nSiPM, cosTt);
+            if (T <= 0.)
+                continue;
+        }
+
+        auto wallSurvival = [&](Double_t distPath) -> Double_t {
+            if (!useWallLoss || distPath <= 0.)
+                return fPhi;
+            const Double_t span = 0.5 * kPi - 2.0 * phi0;
+            const Double_t dPhi = span / nPhiBins;
+            const Double_t tanAlpha = sinAlpha / mu;
+            Double_t acc = 0.;
+            for (Int_t j = 0; j < nPhiBins; ++j) {
+                const Double_t phi = phi0 + (j + 0.5) * dPhi;
+                const Double_t nBounces = distPath * tanAlpha * (std::cos(phi) / width + std::sin(phi) / thickness);
+                acc += std::exp(nBounces * logRWall);
+            }
+            return (2.0 / kPi) * dPhi * acc;
+        };
+
+        const Double_t fEffFwd = wallSurvival(d);
+        const Double_t wFwd = 0.5 * fEffFwd * T * std::exp(-d / (attLength * mu)) * dMu;
+        const Double_t dtFwd = d / (vMat * mu);
+        sumW += wFwd;
+        sumWT += wFwd * dtFwd;
+        sumWT2 += wFwd * dtFwd * dtFwd;
+
+        // Backward-emitted photons reflected off the far end (mirror or dielectric Fresnel)
+        if (includeFarReflection) {
+            Double_t rFar;
+            if (farMirrorRefl >= 0.) {
+                rFar = farMirrorRefl;
+            } else {
+                rFar = 1.0 - fresnelTransmission(nScint, nFar, mu);
+            }
+            if (rFar > 0.) {
+                const Double_t fEffBwd = wallSurvival(dBwd);
+                const Double_t wBwd = 0.5 * fEffBwd * rFar * T * std::exp(-dBwd / (attLength * mu)) * dMu;
+                const Double_t dtBwd = dBwd / (vMat * mu);
+                sumW += wBwd;
+                sumWT += wBwd * dtBwd;
+                sumWT2 += wBwd * dtBwd * dtBwd;
+            }
+        }
+    }
+
+    res.nExit = visibleEnergyMeV * lightYield * sumW;
+    if (sumW > 0.) {
+        const Double_t meanOpt = sumWT / sumW;
+        const Double_t varOpt = std::max(0., sumWT2 / sumW - meanOpt * meanOpt);
+
+        // Convolve with bi-exponential scintillator emission time (tau_R, tau_F)
+        Double_t meanScint = 0.;
+        Double_t varScint = 0.;
+        if (scintDecayTime > 0.) {
+            if (scintRiseTime > 0.) {
+                const Double_t tau2 = (scintRiseTime * scintDecayTime) / (scintRiseTime + scintDecayTime);
+                meanScint = scintDecayTime + tau2;
+                varScint = scintDecayTime * scintDecayTime + tau2 * tau2;
+            } else {
+                meanScint = scintDecayTime;
+                varScint = scintDecayTime * scintDecayTime;
+            }
+        }
+        res.meanTransitTime = meanOpt + meanScint;
+        res.timeDispersion = std::sqrt(varOpt + varScint);
+    }
+    return res;
+}
+
+std::vector<Double_t> MuFilterBar::ChannelIncidentPhotons(Double_t nExit, Bool_t isRightEnd) const
+{
+    const std::vector<Double_t>* areas = &leftSiPMAreas;
+    if (isRightEnd) {
+        areas = &rightSiPMAreas;
+    }
+    std::vector<Double_t> out(areas->size(), 0.);
+    const Double_t barArea = width * thickness;
+    if (nExit <= 0. || barArea <= 0.)
+        return out;
+    for (size_t i = 0; i < areas->size(); ++i)
+        out[i] = nExit * ((*areas)[i] / barArea);
+    return out;
+}
+
+Double_t MuFilterBar::SampleScintTime() const
+{
+    if (scintDecayTime <= 0.)
+        return 0.;
+    if (scintRiseTime <= 0.)
+        return -scintDecayTime * std::log(std::max(1e-12, gRandom->Uniform()));
+    while (true) {
+        const Double_t t = -scintDecayTime * std::log(std::max(1e-12, gRandom->Uniform()));
+        if (gRandom->Uniform() <= (1.0 - std::exp(-t / scintRiseTime)))
+            return t;
+    }
+}

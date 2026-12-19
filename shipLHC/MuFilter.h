@@ -13,7 +13,9 @@
 #include "Rtypes.h"                     // for ShipMuonShield::Class, Bool_t, etc
 
 #include <string>                       // for string
+#include <unordered_map>
 
+#include "MuFilterBar.h"
 #include "TVector3.h"
 #include "TString.h"
 #include "TLorentzVector.h"
@@ -46,6 +48,9 @@ class MuFilter : public FairDetector
 		Float_t  GetConfParF(TString name){return conf_floats[name];} 
 		Int_t       GetConfParI(TString name){return conf_ints[name];}
 		TString  GetConfParS(TString name){return conf_strings[name];}
+		Float_t  GetConfParOr(const TString& name, Float_t fallback) const;
+		Int_t    GetConfParIOr(const TString& name, Int_t fallback) const;
+		const MuFilterBar& GetBar(Int_t detID) const;
 
 		/**      Initialization of the detector is done here    */
 		virtual void Initialize();
@@ -125,6 +130,7 @@ class MuFilter : public FairDetector
                 TString last_time_alignment_tag;
                 int last_run_time, last_run_pos;
                 bool alignment_init;
+		mutable std::unordered_map<Int_t, MuFilterBar> fBars; //! cached MuFilterBar per detID
 	protected:
 
 			Int_t InitMedium(const char* name);

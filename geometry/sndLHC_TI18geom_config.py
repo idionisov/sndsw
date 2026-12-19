@@ -162,7 +162,18 @@ with ConfigRegistry.register_config("basic") as c:
         c.Scifi.RotPhiS5,c.Scifi.RotPsiS5,c.Scifi.RotThetaS5 = 0.,0.,0.
 
 # Time alignment Scifi, T0 = station 0,  mat 0 
-        c.Scifi.signalSpeed = 15 * u.cm/u.ns
+        c.Scifi.signalSpeed = 17.45 * u.cm/u.ns
+        # Kuraray SCSF-78 optical transport parameters
+        c.Scifi.ScintRefractiveIndex = 1.59
+        c.Scifi.Clad2RefractiveIndex = 1.42
+        c.Scifi.EndRefractiveIndex = 1.00
+        c.Scifi.SiPMRefractiveIndex = 1.57
+        c.Scifi.BulkAttenuationLength = 467.0 * u.cm
+        c.Scifi.ScintLightYield = 8000.0 / u.MeV
+        c.Scifi.WallReflectivity = 0.99961
+        c.Scifi.ScintRiseTime = 0.0 * u.ns
+        c.Scifi.ScintDecayTime = 2.8 * u.ns
+        c.Scifi.SiPMPDE = 0.25
         c.Scifi.station1t,c.Scifi.station1H0t,c.Scifi.station1H1t,c.Scifi.station1H2t,c.Scifi.station1V0t,c.Scifi.station1V1t,c.Scifi.station1V2t  = 0.,0.,0.,0.,0.,0.,0.
         c.Scifi.station2t,c.Scifi.station2H0t,c.Scifi.station2H1t,c.Scifi.station2H2t,c.Scifi.station2V0t,c.Scifi.station2V1t,c.Scifi.station2V2t  = 0.,0.,0.,0.,0.,0.,0.
         c.Scifi.station3t,c.Scifi.station3H0t,c.Scifi.station3H1t,c.Scifi.station3H2t,c.Scifi.station3V0t,c.Scifi.station3V1t,c.Scifi.station3V2t  = 0.,0.,0.,0.,0.,0.,0.
@@ -347,6 +358,40 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.QuenchingOnsagerEtaEH = 0.853
         c.MuFilter.QuenchingOnsagerDEdxScale = 134.0*u.MeV/u.cm
         c.MuFilter.QuenchingMipDEdx = 2.0*u.MeV/u.cm
+        # MuFilter digitization light transport parameters (EJ-200 bars)
+        c.MuFilter.ScintRefractiveIndex = 1.58
+        c.MuFilter.BulkAttenuationLength = 380.0*u.cm
+        c.MuFilter.ScintLightYield = 10000.0/u.MeV
+        c.MuFilter.ScintRiseTime = 0.9*u.ns
+        c.MuFilter.ScintDecayTime = 2.1*u.ns
+        c.MuFilter.EffPropSpeedGel = 13.75*u.cm/u.ns
+        c.MuFilter.EffPropSpeedAir = 14.60*u.cm/u.ns
+        c.MuFilter.GelRefractiveIndex = 1.46
+        c.MuFilter.AirRefractiveIndex = 1.00
+        c.MuFilter.SiPMRefractiveIndex = 1.57
+        c.MuFilter.VetoHasGelLeft = 1
+        c.MuFilter.VetoHasGelRight = 1
+        c.MuFilter.Veto3HasGelLeft = 0
+        c.MuFilter.Upstream0HasGelLeft = 0
+        c.MuFilter.Upstream0HasGelRight = 1
+        c.MuFilter.Upstream1HasGelLeft = 1
+        c.MuFilter.Upstream1HasGelRight = 0
+        c.MuFilter.Upstream2HasGelLeft = 0
+        c.MuFilter.Upstream2HasGelRight = 1
+        c.MuFilter.Upstream3HasGelLeft = 1
+        c.MuFilter.Upstream3HasGelRight = 0
+        c.MuFilter.Upstream4HasGelLeft = 1
+        c.MuFilter.Upstream4HasGelRight = 0
+        c.MuFilter.DownstreamHasGelLeft = 0
+        c.MuFilter.DownstreamHasGelRight = 0
+        c.MuFilter.UpstreamWallReflectivity = 0.9987
+        c.MuFilter.UpstreamFarMirrorReflectivity = 0.0
+        c.MuFilter.DownstreamWallReflectivity = 0.9956
+        c.MuFilter.DownstreamHFarMirrorReflectivity = 0.40
+        c.MuFilter.DownstreamVFarMirrorReflectivity = 0.90
+        c.MuFilter.VetoWallReflectivity = 0.9902
+        c.MuFilter.Veto12FarMirrorReflectivity = 0.53
+        c.MuFilter.Veto3FarMirrorReflectivity = 1.00
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 

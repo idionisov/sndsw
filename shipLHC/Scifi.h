@@ -11,6 +11,7 @@
 
 #include "TVector3.h"
 #include "TLorentzVector.h"
+#include "ScifiFiber.h"
 
 class ScifiPoint;
 class FairVolume;
@@ -48,6 +49,20 @@ public:
     void SetConfPar(TString name, TString value){conf_strings[name]=value;}
     void SetConfPar(TString name, std::vector<float> values){conf_vectors[name]=values;}
     Float_t  GetConfParF(TString name){return conf_floats[name];} 
+    Float_t  GetConfParOr(const TString& name, Float_t fallback) const {
+        auto it = conf_floats.find(name);
+        if (it != conf_floats.end()) {
+            return it->second;
+        }
+        return fallback;
+    }
+    const ScifiFiber& GetFiber() const {
+        if (!fFiberInit) {
+            fFiber = ScifiFiber::FromConfig(*this);
+            fFiberInit = kTRUE;
+        }
+        return fFiber;
+    }
     Int_t       GetConfParI(TString name){return conf_ints[name];}
     TString  GetConfParS(TString name){return conf_strings[name];}
     std::vector<Float_t> GetConfParVector(TString name){return conf_vectors[name];}
@@ -138,6 +153,8 @@ private:
     TString last_time_alignment_tag;
     TString last_position_alignment_tag;
     bool alignment_init;
+    mutable ScifiFiber fFiber;         //! cached optical fiber model
+    mutable Bool_t fFiberInit = kFALSE;//!
 protected:
     
     Int_t InitMedium(const char* name);

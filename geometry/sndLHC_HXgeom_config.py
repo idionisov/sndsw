@@ -278,6 +278,17 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.QuenchingOnsagerEtaEH = 0.853
         c.MuFilter.QuenchingOnsagerDEdxScale = 134.0*u.MeV/u.cm
         c.MuFilter.QuenchingMipDEdx = 2.0*u.MeV/u.cm
+        # MuFilter digitization light transport parameters (EJ-200 bars)
+        c.MuFilter.ScintRefractiveIndex = 1.58
+        c.MuFilter.AirRefractiveIndex = 1.00
+        c.MuFilter.BulkAttenuationLength = 380.0*u.cm
+        c.MuFilter.ScintLightYield = 10000.0/u.MeV
+        c.MuFilter.GelRefractiveIndex = 1.46
+        c.MuFilter.AirRefractiveIndex = 1.00
+        c.MuFilter.VetoHasGel = 1
+        c.MuFilter.Veto3HasGel = 1
+        c.MuFilter.UpstreamHasGel = 1
+        c.MuFilter.DownstreamHasGel = 1
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 
