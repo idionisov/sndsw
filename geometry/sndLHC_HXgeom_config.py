@@ -5,6 +5,11 @@ from ShipGeoConfig import AttrDict, ConfigRegistry
 if "tb_2023_mc" in globals():
     tb_2023_mc = True
 else: tb_2023_mc = False
+# number of iron target walls: 1, 2 or 3
+if "tb_2023_walls" not in globals():
+    tb_2023_walls = 3
+if tb_2023_walls not in (1, 2, 3):
+    raise ValueError("tb_2023_walls must be 1, 2 or 3, got %s" % tb_2023_walls)
 
 with ConfigRegistry.register_config("basic") as c:
 # cave parameters
@@ -326,9 +331,11 @@ with ConfigRegistry.register_config("basic") as c:
            c.Scifi.station_offset3 = c.Scifi.frame_offset+0.6*u.cm
 
            # add 3 variable size iron blocks upstream of SciFi stations
-           # complete removal of a wall goes with commenting the respective line below
-           c.Scifi.FeTargetX2, c.Scifi.FeTargetY2, c.Scifi.FeTargetZ2  = 30.*u.cm, 10.*u.cm, 30.*u.cm
-           c.Scifi.FeTargetX3, c.Scifi.FeTargetY3, c.Scifi.FeTargetZ3  = 30.*u.cm, 10.*u.cm, 30.*u.cm
+           # walls are removed starting from the most upstream one, a wall with no dimensions set gets zero size
+           if tb_2023_walls > 2:
+             c.Scifi.FeTargetX2, c.Scifi.FeTargetY2, c.Scifi.FeTargetZ2  = 30.*u.cm, 10.*u.cm, 30.*u.cm
+           if tb_2023_walls > 1:
+             c.Scifi.FeTargetX3, c.Scifi.FeTargetY3, c.Scifi.FeTargetZ3  = 30.*u.cm, 10.*u.cm, 30.*u.cm
            c.Scifi.FeTargetX4, c.Scifi.FeTargetY4, c.Scifi.FeTargetZ4  = 30.*u.cm, 10.*u.cm, 30.*u.cm
 
 # absolute edge point positions in survey coordinate system (survey is 'by eye' for now)

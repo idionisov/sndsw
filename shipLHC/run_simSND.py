@@ -22,6 +22,7 @@ parser = ArgumentParser()
 
 parser.add_argument("--H6",   dest="testbeam",   help="use geometry of H8/H6 testbeam setup", action="store_true")
 parser.add_argument("--HX",   dest="testbeam2023",   help="use geometry of 2023 testbeam setup", action="store_true")
+parser.add_argument("--nWalls", dest="nWalls", help="number of iron target walls for the 2023 testbeam setup, only with --HX (default=3)", choices=[1,2,3], default=None, type=int)
 parser.add_argument("--H4",   dest="testbeam2024",   help="use geometry of 2024 testbeam setup", action="store_true")
 parser.add_argument("--target", help="target material for the 2024 testbeam setup", choices=["W","Fe"], default="W", type = str)
 parser.add_argument("--Genie",   dest="genie",   help="Genie for reading and processing neutrino interactions (1 standard, 2 FLUKA, 3 Pythia, 4 GENIE geometry driver)", required=False, default = 0, type = int)
@@ -65,6 +66,9 @@ parser.add_argument("--NagoyaEmu","--useNagoyaEmulsions",dest="useNagoyaEmulsion
 parser.add_argument("-y", dest="year", help="specify the year to generate the respective TI18 detector setup", required=False, type=int, default=2024)
 
 options = parser.parse_args()
+if options.nWalls is not None and not options.testbeam2023:
+  parser.error("--nWalls can only be used with --HX")
+if options.nWalls is None: options.nWalls = 3
 
 # user hook
 userTask = False
@@ -122,7 +126,8 @@ if options.testbeam:
   snd_geo = ConfigRegistry.loadpy("$SNDSW_ROOT/geometry/sndLHC_H6geom_config.py")
 elif options.testbeam2023:
   snd_geo = ConfigRegistry.loadpy("$SNDSW_ROOT/geometry/sndLHC_HXgeom_config.py",
-                                   tb_2023_mc = options.testbeam2023)
+                                   tb_2023_mc = options.testbeam2023,
+                                   tb_2023_walls = options.nWalls)
 elif options.testbeam2024:
   snd_geo = ConfigRegistry.loadpy("$SNDSW_ROOT/geometry/sndLHC_H4geom_config.py",
                                    tb_2024_mc = options.testbeam2024,
