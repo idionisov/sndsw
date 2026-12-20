@@ -36,6 +36,12 @@ parser.add_argument("--Eend",    dest="Eend",    help="end of energy range of pa
 parser.add_argument('--eMin_store', type=float, help="kinetic energy cut for !particle storage! in MeV", dest='emin_store', default=100.)
 
 parser.add_argument("--PGrunID", dest="PGrunID",help="PG run ID", required=False, type=int)
+parser.add_argument("--EVxSigma", help="stdev in cm of a gaussian PG xpos with mean EVx", default=0, type=float)
+parser.add_argument("--EVySigma", help="stdev in cm of a gaussian PG ypos with mean EVy", default=0, type=float)
+parser.add_argument("--xzAngle", help="(mean) PG angle in the xz plane in mrad, tan(xzAngle)=px/pz", default=0, type=float)
+parser.add_argument("--xzAngleSigma", help="stdev in mrad of a gaussian PG xzAngle", default=0, type=float)
+parser.add_argument("--yzAngle", help="(mean) PG angle in the yz plane in mrad, tan(yzAngle)=py/pz", default=0, type=float)
+parser.add_argument("--yzAngleSigma", help="stdev in mrad of a gaussian PG yzAngle", default=0, type=float)
 parser.add_argument("--multiplePGSources", help="Multiple particle guns in a x-y plane at a fixed z or in a 3D volume", action="store_true")
 parser.add_argument("--EVx", dest="EVx", help="particle gun start xpos", required=False, default=0, type=float)
 parser.add_argument("--EVy", dest="EVy", help="particle gun start ypos", required=False, default=0, type=float)
@@ -69,6 +75,14 @@ options = parser.parse_args()
 if options.nWalls is not None and not options.testbeam2023:
   parser.error("--nWalls can only be used with --HX")
 if options.nWalls is None: options.nWalls = 3
+# gaussian beam profile and/or tilted beam for the particle gun
+if min(options.EVxSigma, options.EVySigma, options.xzAngleSigma, options.yzAngleSigma) < 0:
+  parser.error("the PG gaussian widths cannot be negative")
+beamPG = any([options.EVxSigma, options.EVySigma, options.xzAngle, options.xzAngleSigma, options.yzAngle, options.yzAngleSigma])
+if beamPG and not options.pg:
+  parser.error("the PG beam position spread and angle options can only be used with --PG")
+if beamPG and options.multiplePGSources:
+  parser.error("--multiplePGSources cannot be combined with the PG beam position spread and angle options")
 
 # user hook
 userTask = False
@@ -82,6 +96,24 @@ class MyTask(ROOT.FairTask):
         print('Hello',opt,MCTracks.GetEntries())
         fMC = ROOT.TVirtualMC.GetMC()
         if MCTracks.GetEntries()>100:  fMC.StopRun()
+
+class BeamGun(ROOT.FairGenerator):
+    "particle gun with gaussian start position and direction, one particle per event"
+
+    def __init__(self, opt):
+        super().__init__("BeamGun")
+        self.opt = opt
+
+    def ReadEvent(self, primGen):
+        opt, rnd = self.opt, ROOT.gRandom
+        x = rnd.Gaus(opt.EVx, opt.EVxSigma)*u.cm
+        y = rnd.Gaus(opt.EVy, opt.EVySigma)*u.cm
+        tx = np.tan(rnd.Gaus(opt.xzAngle, opt.xzAngleSigma)*1e-3)
+        ty = np.tan(rnd.Gaus(opt.yzAngle, opt.yzAngleSigma)*1e-3)
+        p = rnd.Uniform(opt.Estart, opt.Eend)
+        pz = p/np.sqrt(1 + tx**2 + ty**2)
+        primGen.AddTrack(opt.pID, tx*pz, ty*pz, pz, x, y, opt.EVz*u.cm)
+        return True
 
 checking4overlaps = False
 if options.debug: checking4overlaps = True
@@ -183,20 +215,23 @@ if simEngine == "PG":
   if not options.PGrunID:
     print("Missing option '--PGrunID', which provides PG run ID. Set it and run again!")
     exit()
-  myPgun = ROOT.FairBoxGenerator(options.pID,1)
-  myPgun.SetPRange(options.Estart,options.Eend)
-  myPgun.SetPhiRange(0, 360) # // Azimuth angle range [degree]
-  myPgun.SetThetaRange(0,0) # // Polar angle in lab system range [degree]
-  if options.multiplePGSources:
-    # multiple PG sources in the x-y plane; z is always the same!
-    myPgun.SetBoxXYZ(options.EVx*u.cm,
-                     options.EVy*u.cm,
-                     (options.EVx+options.Dx)*u.cm,
-                     (options.EVy+options.Dy)*u.cm,
-                     options.EVz*u.cm)
+  if beamPG:
+    myPgun = BeamGun(options)
   else:
-     # point source
-     myPgun.SetXYZ(options.EVx*u.cm, options.EVy*u.cm, options.EVz*u.cm)
+    myPgun = ROOT.FairBoxGenerator(options.pID,1)
+    myPgun.SetPRange(options.Estart,options.Eend)
+    myPgun.SetPhiRange(0, 360) # // Azimuth angle range [degree]
+    myPgun.SetThetaRange(0,0) # // Polar angle in lab system range [degree]
+    if options.multiplePGSources:
+      # multiple PG sources in the x-y plane; z is always the same!
+      myPgun.SetBoxXYZ(options.EVx*u.cm,
+                       options.EVy*u.cm,
+                       (options.EVx+options.Dx)*u.cm,
+                       (options.EVy+options.Dy)*u.cm,
+                       options.EVz*u.cm)
+    else:
+       # point source
+       myPgun.SetXYZ(options.EVx*u.cm, options.EVy*u.cm, options.EVz*u.cm)
   primGen.AddGenerator(myPgun)
   # To generate particle guns along the z axis, create z *target* layers with a set step
   # For an **unknown** reason simply setting target z thickness doesn't produce the expected result
@@ -207,6 +242,9 @@ if simEngine == "PG":
         f'({options.EVx},{options.EVy},{options.EVz})[cm × cm × cm] \n'
         f'with a uniform x-y spread of (Dx,Dy)=({options.Dx},{options.Dy})[cm × cm]'
         f' and {options.nZSlices} z slices in steps of {options.zSliceStep}[cm].')
+  if beamPG:
+    print(f'===> Gaussian beam (mean, stdev): x=({options.EVx},{options.EVxSigma}) cm, y=({options.EVy},{options.EVySigma}) cm,'
+          f' xzAngle=({options.xzAngle},{options.xzAngleSigma}) mrad, yzAngle=({options.yzAngle},{options.yzAngleSigma}) mrad')
   run.SetPythiaDecayer('DecayConfigPy8.C')
   ROOT.FairLogger.GetLogger().SetLogScreenLevel("WARNING") # otherwise stupid printout for each event
 # -----muon DIS Background------------------------
