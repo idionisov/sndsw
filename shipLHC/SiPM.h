@@ -60,7 +60,7 @@ struct SiPM
         if (modelType == 1) {
             // Hamamatsu S13552 (128-ch SciFi MPPC array, KAPD1083E)
             gain = std::max(0., 8.264e5 * (vOver - 0.097));
-            pCt  = std::clamp(0.01803 * (vOver - 1.116), 0., 1.);
+            pCt  = std::clamp(0.4121 * (1.0 - std::exp(-(vOver - 1.595) / 16.97)), 0., 1.);
             pde  = std::clamp(0.6508 * (1.0 - std::exp(-(vOver - 0.103) / 2.556)), 0., 1.);
         } else {
             // Hamamatsu S14160/S14161 (MuFilter)

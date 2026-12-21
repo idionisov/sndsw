@@ -1,6 +1,7 @@
 #ifndef SCIFIFIBER_H
 #define SCIFIFIBER_H 1
 
+#include <vector>
 #include "Rtypes.h"
 
 class Scifi;
@@ -51,8 +52,21 @@ class ScifiFiber
      */
     ScifiTransportResult Transport(Double_t distCm, Double_t visibleEnergyMeV) const;
 
-    /** Sample one scintillation emission time [ns]. */
+    // Sample one scintillation emission time [ns]
     Double_t SampleScintTime() const;
+
+    /**
+     * Effective SCSF-78 quenching (Poeschl et al. 2021 Table 2 spline) for unquenched
+     * MC points (ScifiPoint::HasVisibleEnergyLoss() is false).
+     */
+    static Double_t QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm);
+
+  private:
+    ScifiTransportResult TransportExact(Double_t distCm) const;
+    mutable std::vector<ScifiTransportResult> fLUT; // cached 1-MeV transport vs distCm
+    mutable Double_t fLUTLength = -1.;
+    mutable Double_t fLUTWallR = -1.;
+    mutable Double_t fLUTAttLen = -1.;
 };
 
 #endif

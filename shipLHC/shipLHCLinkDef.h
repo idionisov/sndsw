@@ -13,6 +13,10 @@
 #pragma link C++ class ScifiPoint+;
 #pragma link C++ struct SiPMResponse+;
 #pragma link C++ struct SiPM+;
+#pragma link C++ struct TOFPETRawHit+;
+#pragma link C++ struct TOFPET+;
+#pragma link C++ class TOFPETConfigMap+;
+#pragma link C++ class TOFPETRawWriter+;
 #pragma link C++ struct LightTransportResult+;
 #pragma link C++ class MuFilterBar+;
 #pragma link C++ struct ScifiTransportResult+;

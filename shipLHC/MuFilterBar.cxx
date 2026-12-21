@@ -188,6 +188,46 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
         return res;
 
     const Double_t d = std::max(0., distCm);
+    if (length > 0. && d <= length) {
+        if (fLUTLeft.empty() || fLUTLength != length || fLUTWallR != wallReflectivity || fLUTFarR != farMirrorRefl) {
+            constexpr Int_t nGrid = 101;
+            fLUTLeft.resize(nGrid);
+            fLUTRight.resize(nGrid);
+            for (Int_t i = 0; i < nGrid; ++i) {
+                const Double_t di = (static_cast<Double_t>(i) / (nGrid - 1)) * length;
+                fLUTLeft[i] = TransportExact(di, kFALSE);
+                if (nSides > 1) {
+                    fLUTRight[i] = TransportExact(di, kTRUE);
+                }
+            }
+            fLUTLength = length;
+            fLUTWallR = wallReflectivity;
+            fLUTFarR = farMirrorRefl;
+        }
+        const std::vector<LightTransportResult>* lut = &fLUTLeft;
+        if (isRightEnd && !fLUTRight.empty()) {
+            lut = &fLUTRight;
+        }
+        const Double_t pos = (d / length) * static_cast<Double_t>(lut->size() - 1);
+        const Int_t i0 = std::min(static_cast<Int_t>(pos), static_cast<Int_t>(lut->size()) - 2);
+        const Double_t frac = pos - i0;
+        const LightTransportResult& r0 = (*lut)[i0];
+        const LightTransportResult& r1 = (*lut)[i0 + 1];
+        res.nExit = visibleEnergyMeV * (r0.nExit + frac * (r1.nExit - r0.nExit));
+        res.meanTransitTime = r0.meanTransitTime + frac * (r1.meanTransitTime - r0.meanTransitTime);
+        res.timeDispersion = r0.timeDispersion + frac * (r1.timeDispersion - r0.timeDispersion);
+        return res;
+    }
+
+    res = TransportExact(d, isRightEnd);
+    res.nExit *= visibleEnergyMeV;
+    return res;
+}
+
+LightTransportResult MuFilterBar::TransportExact(Double_t distCm, Bool_t isRightEnd) const
+{
+    LightTransportResult res;
+    const Double_t d = std::max(0., distCm);
     Double_t nOut;
     Double_t nFar;
     if (isRightEnd) {
@@ -291,7 +331,7 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
         }
     }
 
-    res.nExit = visibleEnergyMeV * lightYield * sumW;
+    res.nExit = lightYield * sumW;
     if (sumW > 0.) {
         const Double_t meanOpt = sumWT / sumW;
         const Double_t varOpt = std::max(0., sumWT2 / sumW - meanOpt * meanOpt);
@@ -341,4 +381,19 @@ Double_t MuFilterBar::SampleScintTime() const
         if (gRandom->Uniform() <= (1.0 - std::exp(-t / scintRiseTime)))
             return t;
     }
+}
+
+Double_t MuFilterBar::QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm)
+{
+    if (edepMeV <= 0.) {
+        return 0.;
+    }
+    const Double_t dedx = std::max(0., dEdxMeVCm);
+    constexpr Double_t kB = 1.0 / 12.0;        // Birks constant [cm/MeV]
+    constexpr Double_t etaEH = 0.853;          // Onsager geminate recombination
+    constexpr Double_t dedx0 = 134.0;          // Onsager scale [MeV/cm]
+    constexpr Double_t mipDEdx = 2.0;          // MIP normalisation [MeV/cm]
+    const Double_t mipYield = (1.0 - etaEH * std::exp(-mipDEdx / dedx0)) / (1.0 + kB * mipDEdx);
+    const Double_t yield = (1.0 - etaEH * std::exp(-dedx / dedx0)) / (1.0 + kB * dedx);
+    return edepMeV * (yield / mipYield);
 }

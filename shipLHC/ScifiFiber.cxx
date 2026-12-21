@@ -70,6 +70,38 @@ ScifiTransportResult ScifiFiber::Transport(Double_t distCm, Double_t visibleEner
         return res;
 
     const Double_t d = std::max(0., distCm);
+    if (length > 0. && d <= length) {
+        if (fLUT.empty() || fLUTLength != length || fLUTWallR != wallReflectivity || fLUTAttLen != attLength) {
+            constexpr Int_t nGrid = 101;
+            fLUT.resize(nGrid);
+            for (Int_t i = 0; i < nGrid; ++i) {
+                const Double_t di = (static_cast<Double_t>(i) / (nGrid - 1)) * length;
+                fLUT[i] = TransportExact(di);
+            }
+            fLUTLength = length;
+            fLUTWallR = wallReflectivity;
+            fLUTAttLen = attLength;
+        }
+        const Double_t pos = (d / length) * static_cast<Double_t>(fLUT.size() - 1);
+        const Int_t i0 = std::min(static_cast<Int_t>(pos), static_cast<Int_t>(fLUT.size()) - 2);
+        const Double_t frac = pos - i0;
+        const ScifiTransportResult& r0 = fLUT[i0];
+        const ScifiTransportResult& r1 = fLUT[i0 + 1];
+        res.nExit = visibleEnergyMeV * (r0.nExit + frac * (r1.nExit - r0.nExit));
+        res.meanTransitTime = r0.meanTransitTime + frac * (r1.meanTransitTime - r0.meanTransitTime);
+        res.timeDispersion = r0.timeDispersion + frac * (r1.timeDispersion - r0.timeDispersion);
+        return res;
+    }
+
+    res = TransportExact(d);
+    res.nExit *= visibleEnergyMeV;
+    return res;
+}
+
+ScifiTransportResult ScifiFiber::TransportExact(Double_t distCm) const
+{
+    ScifiTransportResult res;
+    const Double_t d = std::max(0., distCm);
     const Double_t ratioClad = std::min(1.0, nClad2 / nScint);
     const Double_t cosTc = std::sqrt(1.0 - ratioClad * ratioClad);
     const Double_t vMat = kSpeedOfLightCmNs / nScint;
@@ -136,7 +168,7 @@ ScifiTransportResult ScifiFiber::Transport(Double_t distCm, Double_t visibleEner
         sumWT2 += wFwd * dtFwd * dtFwd;
     }
 
-    res.nExit = visibleEnergyMeV * lightYield * sumW * CoreToChannelFactor();
+    res.nExit = lightYield * sumW * CoreToChannelFactor();
     if (sumW > 0.) {
         const Double_t meanOpt = sumWT / sumW;
         const Double_t varOpt = std::max(0., sumWT2 / sumW - meanOpt * meanOpt);
@@ -170,4 +202,26 @@ Double_t ScifiFiber::SampleScintTime() const
         if (gRandom->Uniform() <= (1.0 - std::exp(-t / scintRiseTime)))
             return t;
     }
+}
+
+Double_t ScifiFiber::QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm)
+{
+    if (edepMeV <= 0.) {
+        return 0.;
+    }
+    static constexpr Int_t nKnots = 11;
+    static constexpr Double_t kX[nKnots] = {0., 5., 10., 15., 20., 30., 50., 75., 100., 250., 500.};
+    static constexpr Double_t kQ[nKnots] = {1.000, 0.998, 0.996, 0.962, 0.922, 0.856, 0.629, 0.419, 0.405, 0.309, 0.113};
+    static constexpr Double_t kMipNorm = 0.9992; // spline value at 2.0 MeV/cm
+
+    const Double_t dedx = std::clamp(dEdxMeVCm, kX[0], kX[nKnots - 1]);
+    Double_t q = kQ[nKnots - 1];
+    for (Int_t i = 0; i < nKnots - 1; ++i) {
+        if (dedx <= kX[i + 1]) {
+            const Double_t t = (dedx - kX[i]) / (kX[i + 1] - kX[i]);
+            q = kQ[i] + t * (kQ[i + 1] - kQ[i]);
+            break;
+        }
+    }
+    return edepMeV * (q / kMipNorm);
 }

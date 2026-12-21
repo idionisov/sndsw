@@ -16,6 +16,8 @@
 #include <unordered_map>
 
 #include "MuFilterBar.h"
+#include "TOFPET.h"
+#include "TOFPETRawWriter.h"
 #include "TVector3.h"
 #include "TString.h"
 #include "TLorentzVector.h"
@@ -51,6 +53,13 @@ class MuFilter : public FairDetector
 		Float_t  GetConfParOr(const TString& name, Float_t fallback) const;
 		Int_t    GetConfParIOr(const TString& name, Int_t fallback) const;
 		const MuFilterBar& GetBar(Int_t detID) const;
+		const TOFPET& GetTOFPET(Int_t subsystem) const {
+			auto it = fTOFPETs.find(subsystem);
+			if (it == fTOFPETs.end()) {
+				it = fTOFPETs.emplace(subsystem, TOFPET::FromMuFilterConfig(*this, subsystem)).first;
+			}
+			return it->second;
+		}
 
 		/**      Initialization of the detector is done here    */
 		virtual void Initialize();
@@ -131,6 +140,7 @@ class MuFilter : public FairDetector
                 int last_run_time, last_run_pos;
                 bool alignment_init;
 		mutable std::unordered_map<Int_t, MuFilterBar> fBars; //! cached MuFilterBar per detID
+		mutable std::unordered_map<Int_t, TOFPET> fTOFPETs;   //! cached TOFPET per subsystem
 	protected:
 
 			Int_t InitMedium(const char* name);

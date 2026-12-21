@@ -39,8 +39,12 @@ parser.add_argument("-no-cls", "--noClusterScifi", action='store_true', help="do
 parser.add_argument("-cpp", "--digiCPP", action='store_true', dest="FairTask_digi", help="perform digitization using DigiTaskSND")
 parser.add_argument("-d", "--Debug", dest="debug", help="debug", default=False)
 parser.add_argument("--copy-emulsion-points", action='store_true', help="Copy emulsion points from input file (potentially large file size!).")
+parser.add_argument("--raw", action='store_true', dest="Raw_digi", help="perform raw TOFPET2 digitization using RawDigiTaskSND")
+parser.add_argument("--rawOut", dest="rawOut", help="output raw ROOT filename for --raw", default="data_0000.root")
 
 options = parser.parse_args()
+if options.Raw_digi:
+    options.FairTask_digi = True
 # rephrase the no-cluster flag
 makeClusterScifi = not options.noClusterScifi
 # -----Timer-------------
@@ -137,10 +141,15 @@ if options.FairTask_digi:
   nEvents = min(nEventsInFile, options.nEvents)
 
   rtdb = run.GetRuntimeDb()
-  DigiTask = ROOT.DigiTaskSND()
-  DigiTask.withScifiClusters(makeClusterScifi)
-  DigiTask.set_copy_emulsion_points(options.copy_emulsion_points)
-  run.AddTask(DigiTask)
+  if options.Raw_digi:
+      RawTask = ROOT.RawDigiTaskSND()
+      RawTask.SetOutputFile(options.rawOut)
+      run.AddTask(RawTask)
+  else:
+      DigiTask = ROOT.DigiTaskSND()
+      DigiTask.withScifiClusters(makeClusterScifi)
+      DigiTask.set_copy_emulsion_points(options.copy_emulsion_points)
+      run.AddTask(DigiTask)
   run.Init()
   run.Run(firstEvent, nEvents)
 

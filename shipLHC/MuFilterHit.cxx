@@ -74,6 +74,13 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
 
      fDetectorID = detID;
      const MuFilterBar& bar = muFilterDet->GetBar(detID);
+     const TOFPET& tofpet = muFilterDet->GetTOFPET(bar.subsystem);
+     const Double_t optScaleVeto  = muFilterDet->GetConfParOr("MuFilter/OpticalScaleVeto", 1.0f);
+     const Double_t optScaleUsGel = muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsGel", 1.0f);
+     const Double_t optScaleUsAir = muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsAir", 1.0f);
+     const Double_t optScaleDs    = muFilterDet->GetConfParOr("MuFilter/OpticalScaleDs", 1.0f);
+
+     const Double_t qdcGateNs = tofpet.QDCIntegrationWindowNs();
 
      Double_t totalPhotonsLeft = 0.;
      Double_t totalPhotonsRight = 0.;
@@ -81,6 +88,12 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
      Double_t earliestTimeRightNs = 1e20;
      Double_t earliestSpreadLeftNs = 0.;
      Double_t earliestSpreadRightNs = 0.;
+     std::vector<std::pair<Double_t, Double_t>> timedPhotonsLeft;
+     std::vector<std::pair<Double_t, Double_t>> timedPhotonsRight;
+     timedPhotonsLeft.reserve(mcPoints.size());
+     if (nSides > 1) {
+         timedPhotonsRight.reserve(mcPoints.size());
+     }
 
      TVector3 leftEndPos, rightEndPos;
      muFilterDet->GetPosition(fDetectorID, leftEndPos, rightEndPos);
@@ -95,15 +108,33 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
      }
 
      for (const MuFilterPoint* point : mcPoints) {
-         const Double_t visibleEnergyMeV = point->GetEnergyLoss() / ShipUnit::MeV;
+         Double_t visibleEnergyMeV = 0.;
+         if (point->HasVisibleEnergyLoss()) {
+             visibleEnergyMeV = point->GetVisibleEnergyLoss() / ShipUnit::MeV;
+         } else {
+             const Double_t edepMeV = point->GetEnergyLoss() / ShipUnit::MeV;
+             const Double_t px = point->GetPx();
+             const Double_t py = point->GetPy();
+             const Double_t pz = point->GetPz();
+             const Double_t pMag = std::sqrt(px * px + py * py + pz * pz);
+             Double_t cosTheta = 1.0;
+             if (pMag > 0.) {
+                 cosTheta = std::max(0.1, std::abs(pz) / pMag);
+             }
+             Double_t pathCm = 1.0;
+             if (bar.thickness > 0.) {
+                 pathCm = bar.thickness / cosTheta;
+             }
+             visibleEnergyMeV = MuFilterBar::QuenchEnergyDeposit(edepMeV, edepMeV / pathCm);
+         }
          const TVector3 hitPos(point->GetX(), point->GetY(), point->GetZ());
          const Double_t distToLeftCm = (leftEndPos - hitPos).Mag() / ShipUnit::cm;
          const Double_t distToRightCm = (rightEndPos - hitPos).Mag() / ShipUnit::cm;
          const Double_t hitTimeNs = point->GetTime() / ShipUnit::ns;
 
          const LightTransportResult transportLeft = bar.Transport(distToLeftCm, visibleEnergyMeV, kFALSE);
-         totalPhotonsLeft += transportLeft.nExit;
          const Double_t arrivalLeftNs = hitTimeNs + distToLeftCm / effSpeedLeftCmNs;
+         timedPhotonsLeft.emplace_back(arrivalLeftNs, transportLeft.nExit);
          if (arrivalLeftNs < earliestTimeLeftNs) {
              earliestTimeLeftNs = arrivalLeftNs;
              earliestSpreadLeftNs = transportLeft.timeDispersion;
@@ -111,12 +142,21 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
 
          if (nSides > 1) {
              const LightTransportResult transportRight = bar.Transport(distToRightCm, visibleEnergyMeV, kTRUE);
-             totalPhotonsRight += transportRight.nExit;
              const Double_t arrivalRightNs = hitTimeNs + distToRightCm / effSpeedRightCmNs;
+             timedPhotonsRight.emplace_back(arrivalRightNs, transportRight.nExit);
              if (arrivalRightNs < earliestTimeRightNs) {
                  earliestTimeRightNs = arrivalRightNs;
                  earliestSpreadRightNs = transportRight.timeDispersion;
              }
+         }
+     }
+
+     for (const auto& tp : timedPhotonsLeft) {
+         totalPhotonsLeft += tp.second * tofpet.QDCGateRelativeWeight(tp.first - earliestTimeLeftNs);
+     }
+     if (nSides > 1) {
+         for (const auto& tp : timedPhotonsRight) {
+             totalPhotonsRight += tp.second * tofpet.QDCGateRelativeWeight(tp.first - earliestTimeRightNs);
          }
      }
 
@@ -126,40 +166,52 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
          photonsPerSiPMRight = bar.ChannelIncidentPhotons(totalPhotonsRight, kTRUE);
      }
 
-     // SiPM photon-to-avalanche response with linear QDC-per-p.e. placeholder (TOFPET to follow)
-     Double_t refYieldNorm = 50.0;
-     if (bar.lightYield > 0.) {
-         refYieldNorm = 0.005 * bar.lightYield;
-     }
-
+     // SiPM photon-to-avalanche response -> TOFPET2C ASIC digitization
      for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
-         const Bool_t isSmallSiPM = (subsystem == 2 && (ch == 2 || ch == 5));
-         Double_t calibQdcPerGeV = sipmCalibrationLarge;
-         if (isSmallSiPM) {
-             calibQdcPerGeV = sipmCalibrationSmall;
-         }
-         const Double_t qdcPerIncidentPhoton = (calibQdcPerGeV * ShipUnit::MeV) / refYieldNorm;
-
          const SiPM& sipmLeft = bar.leftSiPMs[ch];
-         Double_t nomPEPerPhotonL = 1.0;
-         if (sipmLeft.pde > 0.) {
-             nomPEPerPhotonL = sipmLeft.pde / std::max(1e-3, 1.0 - sipmLeft.pCt);
+         Double_t scaleLeft = 1.0;
+         if (bar.subsystem == 0) {
+             scaleLeft = optScaleVeto;
+         } else if (bar.subsystem == 2) {
+             if (sipmLeft.hasGel) {
+                 scaleLeft = optScaleUsGel;
+             } else {
+                 scaleLeft = optScaleUsAir;
+             }
+         } else if (bar.subsystem == 3) {
+             scaleLeft = optScaleDs;
          }
-         const SiPMResponse respLeft = sipmLeft.Detect(photonsPerSiPMLeft[ch]);
-         const Double_t chTimeSpreadLeftNs = std::hypot(earliestSpreadLeftNs, std::hypot(sipmLeft.sptr, electronicsTimeResolNs));
-         signals[ch] = respLeft.nEffectivePE * (qdcPerIncidentPhoton / nomPEPerPhotonL);
-         times[ch] = gRandom->Gaus(earliestTimeLeftNs, chTimeSpreadLeftNs);
+         const SiPMResponse respLeft = sipmLeft.Detect(photonsPerSiPMLeft[ch] * scaleLeft, qdcGateNs);
+         const Double_t chTimeSpreadLeftNs = std::hypot(earliestSpreadLeftNs, sipmLeft.sptr);
+         const Double_t arrivalLeftNs = gRandom->Gaus(earliestTimeLeftNs, chTimeSpreadLeftNs);
+         const TOFPETRawHit rawLeft = tofpet.Digitize(arrivalLeftNs, respLeft.chargePC, 0, static_cast<uint8_t>(ch), 0);
+         if (rawLeft.accepted) {
+             signals[ch] = rawLeft.calibratedQDC;
+             times[ch] = rawLeft.calibratedTimeNs;
+         }
 
          if (nSides > 1) {
              const SiPM& sipmRight = bar.rightSiPMs[ch];
-             Double_t nomPEPerPhotonR = 1.0;
-             if (sipmRight.pde > 0.) {
-                 nomPEPerPhotonR = sipmRight.pde / std::max(1e-3, 1.0 - sipmRight.pCt);
+             Double_t scaleRight = 1.0;
+             if (bar.subsystem == 0) {
+                 scaleRight = optScaleVeto;
+             } else if (bar.subsystem == 2) {
+                 if (sipmRight.hasGel) {
+                     scaleRight = optScaleUsGel;
+                 } else {
+                     scaleRight = optScaleUsAir;
+                 }
+             } else if (bar.subsystem == 3) {
+                 scaleRight = optScaleDs;
              }
-             const SiPMResponse respRight = sipmRight.Detect(photonsPerSiPMRight[ch]);
-             const Double_t chTimeSpreadRightNs = std::hypot(earliestSpreadRightNs, std::hypot(sipmRight.sptr, electronicsTimeResolNs));
-             signals[ch + nSiPMs] = respRight.nEffectivePE * (qdcPerIncidentPhoton / nomPEPerPhotonR);
-             times[ch + nSiPMs] = gRandom->Gaus(earliestTimeRightNs, chTimeSpreadRightNs);
+             const SiPMResponse respRight = sipmRight.Detect(photonsPerSiPMRight[ch] * scaleRight, qdcGateNs);
+             const Double_t chTimeSpreadRightNs = std::hypot(earliestSpreadRightNs, sipmRight.sptr);
+             const Double_t arrivalRightNs = gRandom->Gaus(earliestTimeRightNs, chTimeSpreadRightNs);
+             const TOFPETRawHit rawRight = tofpet.Digitize(arrivalRightNs, respRight.chargePC, 1, static_cast<uint8_t>(ch), 0);
+             if (rawRight.accepted) {
+                 signals[ch + nSiPMs] = rawRight.calibratedQDC;
+                 times[ch + nSiPMs] = rawRight.calibratedTimeNs;
+             }
          }
      }
      flag = true;

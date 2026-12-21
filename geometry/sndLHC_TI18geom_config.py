@@ -176,6 +176,20 @@ with ConfigRegistry.register_config("basic") as c:
         c.Scifi.ScintRiseTime = 0.0 * u.ns
         c.Scifi.ScintDecayTime = 2.8 * u.ns
         c.Scifi.SiPMPDE = 0.25
+        # TOFPET2C ASIC parameters (run_004705 + PETsys TOFPET 2C datasheet)
+        c.Scifi.TOFPETClockMHz = 160.0
+        c.Scifi.TOFPETGainT = 3000.0
+        c.Scifi.TOFPETGainE = 300.0
+        c.Scifi.TOFPETGainQ = 3.65
+        c.Scifi.TOFPETRequireT2 = 1
+        c.Scifi.TOFPETT1DelayNs = 0.0 * u.ns
+        c.Scifi.TOFPETQDCIntgCycles = 26
+        c.Scifi.TOFPETEventWindowNs = 25.0 * u.ns
+        c.Scifi.TOFPETThrT1mV = 20.0
+        c.Scifi.TOFPETThrT2mV = 220.0
+        c.Scifi.TOFPETLsbThrT1mV = 4.468
+        c.Scifi.TOFPETLsbThrT2mV = 7.502
+        c.Scifi.TOFPETLsbThrEmV = 13.026
         c.Scifi.station1t,c.Scifi.station1H0t,c.Scifi.station1H1t,c.Scifi.station1H2t,c.Scifi.station1V0t,c.Scifi.station1V1t,c.Scifi.station1V2t  = 0.,0.,0.,0.,0.,0.,0.
         c.Scifi.station2t,c.Scifi.station2H0t,c.Scifi.station2H1t,c.Scifi.station2H2t,c.Scifi.station2V0t,c.Scifi.station2V1t,c.Scifi.station2V2t  = 0.,0.,0.,0.,0.,0.,0.
         c.Scifi.station3t,c.Scifi.station3H0t,c.Scifi.station3H1t,c.Scifi.station3H2t,c.Scifi.station3V0t,c.Scifi.station3V1t,c.Scifi.station3V2t  = 0.,0.,0.,0.,0.,0.,0.
@@ -394,6 +408,24 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.VetoWallReflectivity = 0.9902
         c.MuFilter.Veto12FarMirrorReflectivity = 0.53
         c.MuFilter.Veto3FarMirrorReflectivity = 1.00
+        # TOFPET2C ASIC parameters (run_004705 + PETsys TOFPET 2C datasheet)
+        c.MuFilter.TOFPETClockMHz = 160.0
+        c.MuFilter.TOFPETGainT = 3000.0
+        c.MuFilter.TOFPETGainE = 300.0
+        c.MuFilter.TOFPETVetoGainQ = 2.50
+        c.MuFilter.TOFPETUsGainQ = 3.65
+        c.MuFilter.TOFPETDsGainQ = 2.50
+        c.MuFilter.TOFPETVetoRequireT2 = 0
+        c.MuFilter.TOFPETVetoT1DelayNs = 0.0 * u.ns
+        c.MuFilter.TOFPETMuonRequireT2 = 1
+        c.MuFilter.TOFPETMuonT1DelayNs = 6.0 * u.ns
+        c.MuFilter.TOFPETQDCIntgCycles = 26
+        c.MuFilter.TOFPETEventWindowNs = 25.0 * u.ns
+        c.MuFilter.TOFPETThrT1mV = 20.0
+        c.MuFilter.TOFPETThrT2mV = 220.0
+        c.MuFilter.TOFPETLsbThrT1mV = 4.468
+        c.MuFilter.TOFPETLsbThrT2mV = 13.026
+        c.MuFilter.TOFPETLsbThrEmV = 13.026
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 

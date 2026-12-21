@@ -27,6 +27,7 @@ link_directories( ${LINK_DIRECTORIES})
 
 set(SRCS
 DigiTaskSND.cxx
+RawDigiTaskSND.cxx
 ConvRawData.cxx
 boardMappingParser.cxx
 MCEventBuilder.cxx

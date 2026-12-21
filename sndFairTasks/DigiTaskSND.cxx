@@ -124,10 +124,80 @@ void DigiTaskSND::Exec(Option_t* /*opt*/)
 
     // Digitize MC points if any
     if (fMuFilterPointArray) digitizeMuFilter();
-    if (fScifiPointArray)
-    {
-        digitizeScifi();
-        if (fMakeClusterScifi) clusterScifi();
+    if (fScifiPointArray) digitizeScifi();
+    applyEventWindow();
+    if (fScifiPointArray && fMakeClusterScifi) clusterScifi();
+}
+
+void DigiTaskSND::applyEventWindow()
+{
+    const TOFPET tp = scifi ? scifi->GetTOFPET() : TOFPET();
+    const Int_t maxRelCycles = tp.EventWindowCycles();
+    if (maxRelCycles < 0 || tp.clockFreqMHz <= 0.) {
+        return;
+    }
+    const Double_t clkPeriodNs = 1000.0 / tp.clockFreqMHz;
+
+    Long64_t t0Coarse = std::numeric_limits<Long64_t>::max();
+    bool hasAny = false;
+
+    if (fScifiDigiHitArray) {
+        for (int i = 0, n = fScifiDigiHitArray->GetEntries(); i < n; ++i) {
+            auto* h = static_cast<sndScifiHit*>(fScifiDigiHitArray->At(i));
+            if (!h || !h->isValid()) {
+                continue;
+            }
+            const Long64_t tc = static_cast<Long64_t>(std::floor(h->GetTime(0) / clkPeriodNs));
+            if (!hasAny || tc < t0Coarse) {
+                t0Coarse = tc;
+                hasAny = true;
+            }
+        }
+    }
+    if (fMuFilterDigiHitArray) {
+        for (int i = 0, n = fMuFilterDigiHitArray->GetEntries(); i < n; ++i) {
+            auto* h = static_cast<MuFilterHit*>(fMuFilterDigiHitArray->At(i));
+            if (!h || !h->isValid()) {
+                continue;
+            }
+            for (const auto& kv : h->GetAllTimes(kTRUE, kTRUE, kTRUE)) {
+                const Long64_t tc = static_cast<Long64_t>(std::floor(kv.second / clkPeriodNs));
+                if (!hasAny || tc < t0Coarse) {
+                    t0Coarse = tc;
+                    hasAny = true;
+                }
+            }
+        }
+    }
+    if (!hasAny) {
+        return;
+    }
+
+    if (fScifiDigiHitArray) {
+        for (int i = 0, n = fScifiDigiHitArray->GetEntries(); i < n; ++i) {
+            auto* h = static_cast<sndScifiHit*>(fScifiDigiHitArray->At(i));
+            if (!h || !h->isValid()) {
+                continue;
+            }
+            const Long64_t rel = static_cast<Long64_t>(std::floor(h->GetTime(0) / clkPeriodNs)) - t0Coarse;
+            if (rel < 0 || rel > maxRelCycles) {
+                h->setInvalid();
+            }
+        }
+    }
+    if (fMuFilterDigiHitArray) {
+        for (int i = 0, n = fMuFilterDigiHitArray->GetEntries(); i < n; ++i) {
+            auto* h = static_cast<MuFilterHit*>(fMuFilterDigiHitArray->At(i));
+            if (!h || !h->isValid()) {
+                continue;
+            }
+            for (const auto& kv : h->GetAllTimes(kTRUE, kTRUE, kTRUE)) {
+                const Long64_t rel = static_cast<Long64_t>(std::floor(kv.second / clkPeriodNs)) - t0Coarse;
+                if (rel < 0 || rel > maxRelCycles) {
+                    h->SetMasked(kv.first);
+                }
+            }
+        }
     }
 }
 

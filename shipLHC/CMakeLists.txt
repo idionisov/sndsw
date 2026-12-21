@@ -43,6 +43,7 @@ SiPMqdcCalibrationConstants.cxx
 MuFilter.cxx
 MuFilterBar.cxx
 ScifiFiber.cxx
+TOFPET.cxx
 MuFilterPoint.cxx
 MuFilterHit.cxx
 sndScifiHit.cxx

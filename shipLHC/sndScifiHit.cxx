@@ -38,6 +38,11 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      Float_t signalSpeed = ScifiDet->GetConfParOr("Scifi/signalSpeed", 17.45f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
      const ScifiFiber& fiber = ScifiDet->GetFiber();
      const SiPM& sipm = ScifiDet->GetSiPM();
+     const TOFPET& tofpet = ScifiDet->GetTOFPET();
+     const Double_t optScale = ScifiDet->GetConfParOr("Scifi/OpticalScale", 1.0f);
+     const Double_t qdcGateNs = tofpet.QDCIntegrationWindowNs();
+     std::vector<std::pair<Double_t, Double_t>> timedPhotons;
+     timedPhotons.reserve(V.size());
 
      nSides   = 1;
      nSiPMs   = 1;
@@ -52,7 +57,25 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
      Double_t earliestDispersion = 0.;
      for( int i = 0; i <V.size();i++) {
 
-        const Double_t visibleEnergyMeV = (V[i]->GetEnergyLoss() * W[i]) / ShipUnit::MeV;
+        Double_t visibleEnergyMeV = 0.;
+        if (V[i]->HasVisibleEnergyLoss()) {
+            visibleEnergyMeV = (V[i]->GetVisibleEnergyLoss() * W[i]) / ShipUnit::MeV;
+        } else {
+            const Double_t rawEdepMeV = V[i]->GetEnergyLoss() / ShipUnit::MeV;
+            const Double_t px = V[i]->GetPx();
+            const Double_t py = V[i]->GetPy();
+            const Double_t pz = V[i]->GetPz();
+            const Double_t pMag = std::sqrt(px * px + py * py + pz * pz);
+            Double_t cosTheta = 1.0;
+            if (pMag > 0.) {
+                cosTheta = std::max(0.1, std::abs(pz) / pMag);
+            }
+            Double_t pathCm = 0.022;
+            if (fiber.rCore > 0.) {
+                pathCm = (2.0 * fiber.rCore) / cosTheta;
+            }
+            visibleEnergyMeV = ScifiFiber::QuenchEnergyDeposit(rawEdepMeV * W[i], rawEdepMeV / pathCm);
+        }
 
 	// Find distances from MCPoint centre to ends of fibre
         TVector3 a, b;
@@ -69,25 +92,29 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
 
         const Double_t distCm = distance / ShipUnit::cm;
         const ScifiTransportResult transport = fiber.Transport(distCm, visibleEnergyMeV);
-        totalIncidentPhotons += transport.nExit;
-
         const Double_t arrival_time = V[i]->GetTime() / ShipUnit::ns + distCm / signalSpeed;
+        timedPhotons.emplace_back(arrival_time, transport.nExit);
         if (arrival_time < earliestToA) {
             earliestToA = arrival_time;
             earliestDispersion = transport.timeDispersion;
         }
      }
-     const SiPMResponse resp = sipm.Detect(totalIncidentPhotons);
+     for (const auto& tp : timedPhotons) {
+         if (qdcGateNs <= 0. || tp.first <= earliestToA + qdcGateNs) {
+             totalIncidentPhotons += tp.second;
+         }
+     }
+     const SiPMResponse resp = sipm.Detect(totalIncidentPhotons * optScale, qdcGateNs);
+     const Double_t arrivalNs = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, sipm.sptr));
+     const TOFPETRawHit raw = tofpet.Digitize(arrivalNs, resp.chargePC, 0, 0, 0);
 
-     // Convert effective p.e. (with S13552 104-cell saturation, CT, AP, gain spread) to QDC
-     signals[0] = npix_to_qdc(resp.nEffectivePE);
-
-     if (resp.nEffectivePE > nphe_min){   // nominal threshold at 3.5 p.e.
-            flag=true;
-      }else{
-            flag=false;
-      }
-      times[0] = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, std::hypot(sipm.sptr, timeResol)));
+     if (raw.accepted && resp.nEffectivePE > nphe_min) {
+         flag = true;
+         signals[0] = raw.calibratedQDC;
+         times[0] = raw.calibratedTimeNs;
+     } else {
+         flag = false;
+     }
 
      LOG(DEBUG) << "signal created";
 }

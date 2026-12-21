@@ -67,8 +67,22 @@ class MuFilterBar
      */
     std::vector<Double_t> ChannelIncidentPhotons(Double_t nExit, Bool_t isRightEnd) const;
 
-    /** Sample one scintillation emission time [ns] from (1 - exp(-t/tau_R))*exp(-t/tau_F). */
+    // Sample one scintillation emission time [ns] from (1 - exp(-t/tau_R))*exp(-t/tau_D).
     Double_t SampleScintTime() const;
+
+    /**
+     * Effective EJ-200 Birks x Onsager quenching (Lega et al. 2025) unquenched
+     * MC points (MuFilterPoint::HasVisibleEnergyLoss() is false).
+     */
+    static Double_t QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm);
+
+  private:
+    LightTransportResult TransportExact(Double_t distCm, Bool_t isRightEnd) const;
+    mutable std::vector<LightTransportResult> fLUTLeft;  // cached 1-MeV transport (left)
+    mutable std::vector<LightTransportResult> fLUTRight; // cached 1-MeV transport (right)
+    mutable Double_t fLUTLength = -1.;
+    mutable Double_t fLUTWallR = -1.;
+    mutable Double_t fLUTFarR = -2.;
 };
 
 #endif
