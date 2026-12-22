@@ -90,6 +90,7 @@ ScifiTransportResult ScifiFiber::Transport(Double_t distCm, Double_t visibleEner
         res.nExit = visibleEnergyMeV * (r0.nExit + frac * (r1.nExit - r0.nExit));
         res.meanTransitTime = r0.meanTransitTime + frac * (r1.meanTransitTime - r0.meanTransitTime);
         res.timeDispersion = r0.timeDispersion + frac * (r1.timeDispersion - r0.timeDispersion);
+        res.directTimeSpread = r0.directTimeSpread + frac * (r1.directTimeSpread - r0.directTimeSpread);
         return res;
     }
 
@@ -172,6 +173,8 @@ ScifiTransportResult ScifiFiber::TransportExact(Double_t distCm) const
     if (sumW > 0.) {
         const Double_t meanOpt = sumWT / sumW;
         const Double_t varOpt = std::max(0., sumWT2 / sumW - meanOpt * meanOpt);
+
+        res.directTimeSpread = std::sqrt(varOpt); // no far-end reflection in the fiber model
 
         Double_t meanScint = 0.;
         Double_t varScint = 0.;

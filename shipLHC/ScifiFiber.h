@@ -12,6 +12,7 @@ struct ScifiTransportResult
     Double_t nExit = 0.;           // expected photons reaching the SiPM channel
     Double_t meanTransitTime = 0.; // mean arrival time (optical + scintillator decay) [ns]
     Double_t timeDispersion = 0.;  // RMS arrival-time spread [ns]
+    Double_t directTimeSpread = 0.; // RMS optical spread of the direct light only, without emission time [ns]
 };
 
 /**

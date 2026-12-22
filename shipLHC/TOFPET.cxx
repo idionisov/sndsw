@@ -58,8 +58,8 @@ TOFPET TOFPET::FromScifiConfig(const Scifi& det)
     t.thrE_mV       = det.GetConfParOr("Scifi/TOFPETThrEmV", 651.3f);
     t.requireE      = (det.GetConfParOr("Scifi/TOFPETRequireE", 0.0f) != 0.0f);
     t.vetoOnE       = (det.GetConfParOr("Scifi/TOFPETVetoOnE", 0.0f) != 0.0f);
-    t.tauScintRiseNs  = det.GetConfParOr("Scifi/TOFPETTauScintRiseNs", 0.9f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
-    t.tauScintDecayNs = det.GetConfParOr("Scifi/TOFPETTauScintDecayNs", 2.1f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+    t.tauScintRiseNs  = det.GetConfParOr("Scifi/TOFPETTauScintRiseNs", det.GetConfParOr("Scifi/ScintRiseTime", 0.0f * Float_t(ShipUnit::ns))) / ShipUnit::ns;
+    t.tauScintDecayNs = det.GetConfParOr("Scifi/TOFPETTauScintDecayNs", det.GetConfParOr("Scifi/ScintDecayTime", 2.8f * Float_t(ShipUnit::ns))) / ShipUnit::ns;
     t.tauRecNs        = det.GetConfParOr("Scifi/TOFPETTauRecNs", 21.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.tauInNs         = det.GetConfParOr("Scifi/TOFPETTauInNs", 52.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.lsbThrT1_mV   = det.GetConfParOr("Scifi/TOFPETLsbThrT1mV", 4.468f);

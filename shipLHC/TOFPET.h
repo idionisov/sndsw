@@ -77,13 +77,19 @@ struct TOFPET
     Double_t vNoiseT_mV = 1.2;     // T-branch RMS noise [mV] (datasheet Table 2)
     Double_t vSat_mV = 1200.0;     // effective TIA soft-saturation scale [mV]
 
-    // Cached peak of the convolved scintillator * SiPM * TIA kernel
+    // Cached peak and normalized lookup tables of the convolved scintillator * SiPM * TIA kernel
+    static constexpr Int_t kRiseTableN = 256;
+    static constexpr Int_t kFallTableN = 512;
     mutable Double_t cachedTauScintRiseNs_ = -1.0;
     mutable Double_t cachedTauScintDecayNs_ = -1.0;
     mutable Double_t cachedTauRecNs_ = -1.0;
     mutable Double_t cachedTauInNs_ = -1.0;
     mutable Double_t cachedPeakPerNs_ = 0.0;
     mutable Double_t cachedTPeakNs_ = 0.0;
+    mutable Double_t cachedTailNs_ = 0.0;
+    mutable std::vector<Double_t> cachedRiseTable_;
+    mutable std::vector<Double_t> cachedFallTable_;
+    mutable std::vector<Double_t> cachedJitterTable_; // T1 jitter * sqrt(N photons) [ns] on [0, tPeak]
 
     // TDC / QDC digitization specs (PETsys TOFPET 2C Table 2)
     Double_t tdcRMSNs = 0.020;     // intrinsic TDC RMS resolution [ns]
@@ -210,6 +216,67 @@ struct TOFPET
              * (a * (1.0 - std::exp(-t / a)) - b * (1.0 - std::exp(-t / b)));
     }
 
+    // Time derivative of ExpConv
+    static Double_t ExpConvDerivative(Double_t t, Double_t a, Double_t b)
+    {
+        if (t <= 0. || a <= 0. || b <= 0.) {
+            return 0.0;
+        }
+        const Double_t maxTau = std::max(a, b);
+        if (std::abs(a - b) <= 1e-6 * maxTau) {
+            const Double_t avg = 0.5 * (a + b);
+            return (1.0 - t / avg) * std::exp(-t / avg);
+        }
+        return (a * b / (a - b)) * (std::exp(-t / b) / b - std::exp(-t / a) / a);
+    }
+
+    /**
+     * RMS spread [ns] of the emission time of one scintillation photon.
+     */
+    Double_t SinglePhotonSpreadNs() const
+    {
+        return std::hypot(std::max(0.0, tauScintRiseNs), std::max(0.0, tauScintDecayNs));
+    }
+
+    /**
+     * Photon-statistics jitter of a leading-edge crossing at tNs, times sqrt(N photons) [ns].
+     * The pulse is a sum of N responses h(t - t_i) with independent emission times t_i, so
+     *   sigma_t * sqrt(N) = sqrt(<h^2> - <h>^2) / (d<h>/dt),
+     * capped at the single-photon spread (the slope vanishes at the peak).
+     */
+    Double_t CrossingJitterSqrtN(Double_t tNs) const
+    {
+        const Double_t sigma1 = SinglePhotonSpreadNs();
+        const Double_t denomH = tauInNs - tauRecNs;
+        if (tNs <= 0. || tauScintDecayNs <= 0. || tauRecNs <= 0. || tauInNs <= 0.
+            || std::abs(denomH) <= 1e-6 * std::max(tauInNs, tauRecNs)) {
+            return sigma1;
+        }
+        const Double_t tauCross = tauInNs * tauRecNs / (tauInNs + tauRecNs);
+        auto slope = [&](Double_t tau) {
+            return ExpConvDerivative(tNs, tau, tauInNs) - ExpConvDerivative(tNs, tau, tauRecNs);
+        };
+        auto square = [&](Double_t tau) {
+            return ExpConv(tNs, tau, 0.5 * tauInNs) - 2.0 * ExpConv(tNs, tau, tauCross)
+                 + ExpConv(tNs, tau, 0.5 * tauRecNs);
+        };
+        Double_t dMean = slope(tauScintDecayNs);
+        Double_t meanSq = square(tauScintDecayNs);
+        Double_t norm = tauScintDecayNs;
+        if (tauScintRiseNs > 0. && std::abs(tauScintDecayNs - tauScintRiseNs) > 1e-6 * tauScintDecayNs) {
+            dMean -= slope(tauScintRiseNs);
+            meanSq -= square(tauScintRiseNs);
+            norm = tauScintDecayNs - tauScintRiseNs;
+        }
+        dMean /= norm * denomH;
+        meanSq /= norm * denomH * denomH;
+        if (dMean <= 0.) {
+            return sigma1;
+        }
+        const Double_t mean = ConvolvedKernel(tNs);
+        return std::min(sigma1, std::sqrt(std::max(0.0, meanSq - mean * mean)) / dMean);
+    }
+
     /**
      * Exact normalized convolved kernel k(t) = (s * h)(t) [ns^-1] with unit integral,
      * where s(t) is the scintillator pulse (tauScintRiseNs, tauScintDecayNs)
@@ -322,6 +389,107 @@ struct TOFPET
             cachedTPeakNs_ = bestT;
             cachedPeakPerNs_ = bestVal;
         }
+
+        // Precompute normalized rising [0, tPeak] and falling [tPeak, tPeak + tTail] lookup tables
+        cachedTailNs_ = 10.0 * std::max(tauRecNs, tauInNs);
+        cachedRiseTable_.resize(kRiseTableN + 1);
+        cachedFallTable_.resize(kFallTableN + 1);
+        cachedJitterTable_.assign(kRiseTableN + 1, SinglePhotonSpreadNs());
+        if (cachedPeakPerNs_ > 0.0 && cachedTPeakNs_ > 0.0) {
+            for (Int_t i = 0; i <= kRiseTableN; ++i) {
+                const Double_t t = cachedTPeakNs_ * (static_cast<Double_t>(i) / kRiseTableN);
+                cachedRiseTable_[i] = std::clamp(ConvolvedKernel(t) / cachedPeakPerNs_, 0.0, 1.0);
+            }
+            for (Int_t i = 1; i <= kRiseTableN; ++i) {
+                cachedJitterTable_[i] = CrossingJitterSqrtN(cachedTPeakNs_ * (static_cast<Double_t>(i) / kRiseTableN));
+            }
+            cachedJitterTable_[0] = cachedJitterTable_[1];
+            cachedRiseTable_[0] = 0.0;
+            cachedRiseTable_[kRiseTableN] = 1.0;
+
+            for (Int_t i = 0; i <= kFallTableN; ++i) {
+                const Double_t t = cachedTPeakNs_ + cachedTailNs_ * (static_cast<Double_t>(i) / kFallTableN);
+                cachedFallTable_[i] = std::clamp(ConvolvedKernel(t) / cachedPeakPerNs_, 0.0, 1.0);
+            }
+            cachedFallTable_[0] = 1.0;
+        } else {
+            std::fill(cachedRiseTable_.begin(), cachedRiseTable_.end(), 0.0);
+            std::fill(cachedFallTable_.begin(), cachedFallTable_.end(), 0.0);
+        }
+    }
+
+    Double_t FindRisingCrossing(Double_t normThr) const
+    {
+        if (normThr <= 0.0 || cachedTPeakNs_ <= 0.0) {
+            return 0.0;
+        }
+        if (normThr >= 1.0) {
+            return cachedTPeakNs_;
+        }
+        Int_t lo = 0;
+        Int_t hi = kRiseTableN;
+        while (hi - lo > 1) {
+            const Int_t mid = (lo + hi) >> 1;
+            if (cachedRiseTable_[mid] < normThr) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        const Double_t y0 = cachedRiseTable_[lo];
+        const Double_t y1 = cachedRiseTable_[hi];
+        Double_t frac = 0.0;
+        if (y1 > y0) {
+            frac = std::clamp((normThr - y0) / (y1 - y0), 0.0, 1.0);
+        }
+        return cachedTPeakNs_ * ((static_cast<Double_t>(lo) + frac) / kRiseTableN);
+    }
+
+    Double_t FindFallingCrossing(Double_t normThr) const
+    {
+        if (normThr >= 1.0 || cachedTailNs_ <= 0.0) {
+            return cachedTPeakNs_;
+        }
+        if (normThr <= cachedFallTable_[kFallTableN]) {
+            return cachedTPeakNs_ + cachedTailNs_;
+        }
+        Int_t lo = 0;
+        Int_t hi = kFallTableN;
+        while (hi - lo > 1) {
+            const Int_t mid = (lo + hi) >> 1;
+            if (cachedFallTable_[mid] >= normThr) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        const Double_t y0 = cachedFallTable_[lo];
+        const Double_t y1 = cachedFallTable_[hi];
+        Double_t frac = 0.0;
+        if (y0 > y1) {
+            frac = std::clamp((y0 - normThr) / (y0 - y1), 0.0, 1.0);
+        }
+        return cachedTPeakNs_ + cachedTailNs_ * ((static_cast<Double_t>(lo) + frac) / kFallTableN);
+    }
+
+    /**
+     * RMS jitter [ns] of the T1 crossing at tT1Ns for a pulse made of nDetected photons.
+     * photonSpreadNs is the extra spread per photon (optical path, SiPM transit time).
+     */
+    Double_t PhotonJitterNs(Double_t tT1Ns, Int_t nDetected, Double_t photonSpreadNs) const
+    {
+        if (nDetected <= 0) {
+            return 0.0;
+        }
+        UpdatePulseCache();
+        const Double_t sigma1 = SinglePhotonSpreadNs();
+        if (cachedTPeakNs_ <= 0.0 || sigma1 <= 0.0) {
+            return photonSpreadNs / std::sqrt(static_cast<Double_t>(nDetected));
+        }
+        const Double_t pos = std::clamp(tT1Ns / cachedTPeakNs_, 0.0, 1.0) * kRiseTableN;
+        const Int_t i0 = std::min(static_cast<Int_t>(pos), kRiseTableN - 1);
+        const Double_t jitter = cachedJitterTable_[i0] + (pos - i0) * (cachedJitterTable_[i0 + 1] - cachedJitterTable_[i0]);
+        return jitter * std::hypot(1.0, photonSpreadNs / sigma1) / std::sqrt(static_cast<Double_t>(nDetected));
     }
 
     Double_t ConvolvedPeakPerNs() const
@@ -387,12 +555,16 @@ struct TOFPET
 
     /**
      * Digitize an analog SiPM charge [pC] arriving at arrivalTimeNs into raw TOFPET2 words.
+     * nDetected (photons in the pulse) and photonSpreadNs (spread per photon besides the
+     * scintillator emission) set the photon-statistics time jitter; nDetected = 0 turns it off.
      */
     TOFPETRawHit Digitize(Double_t arrivalTimeNs,
                           Double_t chargePC,
                           uint8_t tofpetId = 0,
                           uint8_t channel = 0,
-                          uint8_t tac = 0) const
+                          uint8_t tac = 0,
+                          Int_t nDetected = 0,
+                          Double_t photonSpreadNs = 0.) const
     {
         TOFPETRawHit hit;
         hit.tofpet_id = tofpetId;
@@ -431,25 +603,15 @@ struct TOFPET
             }
         }
 
-        // Find T1 rising-edge crossing (timewalk) and T2 falling-edge (for FDCR check)
-        const Double_t tPeak = cachedTPeakNs_;
-        auto findCrossing = [&](Double_t thr_mV, Double_t tLo, Double_t tHi) -> Double_t {
-            for (Int_t iter = 0; iter < 24; ++iter) {
-                const Double_t tMid = 0.5 * (tLo + tHi);
-                const Double_t vMid = vPeak_mV * PulseShape(tMid);
-                if ((tHi > tPeak && vMid >= thr_mV) || (tHi <= tPeak && vMid < thr_mV)) {
-                    tLo = tMid;
-                } else {
-                    tHi = tMid;
-                }
-            }
-            return 0.5 * (tLo + tHi);
-        };
-
-        const Double_t tT1 = findCrossing(thrT1_mV, 0.0, tPeak);
+        // Find T1 rising-edge crossing (timewalk) and T2 falling-edge (for FDCR check) via cached lookup tables
+        // Electronics noise on the leading edge shifts the crossing: same table, threshold moved by the noise
+        Double_t thrT1Noisy_mV = thrT1_mV;
+        if (vNoiseT_mV > 0.) {
+            thrT1Noisy_mV += gRandom->Gaus(0., vNoiseT_mV);
+        }
+        const Double_t tT1 = FindRisingCrossing(thrT1Noisy_mV / vPeak_mV);
         if (requireT2 && t1DelayNs > 0.) {
-            const Double_t tTail = 10.0 * std::max(tauRecNs, tauInNs);
-            const Double_t tT2Fall = findCrossing(thrT2_mV, tPeak, tPeak + tTail);
+            const Double_t tT2Fall = FindFallingCrossing(thrT2_mV / vPeak_mV);
             if (tT1 + t1DelayNs > tT2Fall) {
                 return hit; // FDCR rejection when delayed T1 misses T2 falling edge
             }
@@ -461,6 +623,10 @@ struct TOFPET
         // 1. Timestamp -> t_coarse, t_fine
         const Double_t clkPeriodNs = 1000.0 / clockFreqMHz; // 6.25 ns at 160 MHz
         Double_t tMeasNs = arrivalTimeNs + tT1;
+        const Double_t jitterNs = PhotonJitterNs(tT1, nDetected, photonSpreadNs);
+        if (jitterNs > 0.) {
+            tMeasNs += gRandom->Gaus(0., jitterNs);
+        }
         if (tdcRMSNs > 0.) {
             tMeasNs += gRandom->Gaus(0., tdcRMSNs);
         }

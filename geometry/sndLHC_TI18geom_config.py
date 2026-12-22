@@ -421,8 +421,8 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.TOFPETMuonT1DelayNs = 6.0 * u.ns
         c.MuFilter.TOFPETQDCIntgCycles = 26
         c.MuFilter.TOFPETEventWindowNs = 25.0 * u.ns
-        c.MuFilter.TOFPETThrT1mV = 20.0
-        c.MuFilter.TOFPETThrT2mV = 220.0
+        c.MuFilter.TOFPETThrT1mV = 45.15
+        c.MuFilter.TOFPETThrT2mV = 73.23
         c.MuFilter.TOFPETLsbThrT1mV = 4.468
         c.MuFilter.TOFPETLsbThrT2mV = 13.026
         c.MuFilter.TOFPETLsbThrEmV = 13.026

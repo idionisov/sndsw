@@ -251,6 +251,7 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
         const ScifiFiber& fiber = fScifi->GetFiber();
         const SiPM& sipm = fScifi->GetSiPM();
         const TOFPET& tpCfg = fScifi->GetTOFPET();
+        tpCfg.UpdatePulseCache(); // fill the tables once, before the per-channel copies
         const Double_t optScale = fScifi->GetConfParOr("Scifi/OpticalScale", 1.0f);
         const Double_t sigSpeed = fScifi->GetConfParOr("Scifi/signalSpeed", 17.45f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
         const Double_t qdcGateNs = tpCfg.QDCIntegrationWindowNs();
@@ -299,7 +300,7 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
                 timedPhotons.emplace_back(tArr, tr.nExit);
                 if (tArr < earliestToA) {
                     earliestToA = tArr;
-                    earliestDisp = tr.timeDispersion;
+                    earliestDisp = tr.directTimeSpread;
                 }
             }
             Double_t incPhot = 0.;
@@ -322,8 +323,9 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
                 tp.qdc_d = cal->qdc_d; tp.qdc_e = cal->qdc_e;
                 tp.qdc_chi2 = cal->qdc_chi2; tp.qdc_dof = cal->qdc_dof;
             }
-            const Double_t tIn = gRandom->Gaus(earliestToA, std::hypot(earliestDisp, sipm.sptr));
-            const TOFPETRawHit raw = tp.Digitize(tIn, resp.chargePC, static_cast<uint8_t>(tpid), static_cast<uint8_t>(tpch), static_cast<uint8_t>(tac));
+            const Double_t photonSpreadNs = std::hypot(earliestDisp, sipm.sptr);
+            const TOFPETRawHit raw = tp.Digitize(earliestToA, resp.chargePC, static_cast<uint8_t>(tpid), static_cast<uint8_t>(tpch), static_cast<uint8_t>(tac),
+                                                 resp.nFiredCells, photonSpreadNs);
             fWriter.AddHit(bid, raw, tp.clockFreqMHz);
         }
     }
@@ -348,6 +350,7 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
             const Int_t did = kv.first;
             const MuFilterBar& bar = fMuFilter->GetBar(did);
             const TOFPET& tpCfg = fMuFilter->GetTOFPET(bar.subsystem);
+            tpCfg.UpdatePulseCache(); // fill the tables once, before the per-channel copies
             const Double_t qdcGateNs = tpCfg.QDCIntegrationWindowNs();
 
             fMuFilter->GetPosition(did, posL, posR);
@@ -378,13 +381,13 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
                 const LightTransportResult trL = bar.Transport(dL, eVis, kFALSE);
                 const Double_t arrL = tPt + dL / vL;
                 phL.emplace_back(arrL, trL.nExit);
-                if (arrL < tL) { tL = arrL; sL = trL.timeDispersion; }
+                if (arrL < tL) { tL = arrL; sL = trL.directTimeSpread; }
 
                 if (bar.nSides > 1) {
                     const LightTransportResult trR = bar.Transport(dR, eVis, kTRUE);
                     const Double_t arrR = tPt + dR / vR;
                     phR.emplace_back(arrR, trR.nExit);
-                    if (arrR < tR) { tR = arrR; sR = trR.timeDispersion; }
+                    if (arrR < tR) { tR = arrR; sR = trR.directTimeSpread; }
                 }
             }
 
@@ -410,8 +413,8 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
                     const Double_t sEnd = (side == 0) ? sL : sR;
                     Double_t scale = 1.0;
                     if (bar.subsystem == 0) scale = optVeto;
-                    else if (bar.subsystem == 2) scale = sipm.hasGel ? optUsGel : optUsAir;
-                    else if (bar.subsystem == 3) scale = optDs;
+                    else if (bar.subsystem == 1) scale = sipm.hasGel ? optUsGel : optUsAir;
+                    else if (bar.subsystem == 2) scale = optDs;
 
                     const SiPMResponse resp = sipm.Detect(chPhot * scale, qdcGateNs);
                     if (resp.chargePC <= 0.) continue;
@@ -427,8 +430,9 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
                         tp.qdc_d = cal->qdc_d; tp.qdc_e = cal->qdc_e;
                         tp.qdc_chi2 = cal->qdc_chi2; tp.qdc_dof = cal->qdc_dof;
                     }
-                    const Double_t tIn = gRandom->Gaus(tEnd, std::hypot(sEnd, sipm.sptr));
-                    const TOFPETRawHit raw = tp.Digitize(tIn, resp.chargePC, static_cast<uint8_t>(tpid), static_cast<uint8_t>(tpch), static_cast<uint8_t>(tac));
+                    const Double_t photonSpreadNs = std::hypot(sEnd, sipm.sptr);
+                    const TOFPETRawHit raw = tp.Digitize(tEnd, resp.chargePC, static_cast<uint8_t>(tpid), static_cast<uint8_t>(tpch), static_cast<uint8_t>(tac),
+                                                         resp.nFiredCells, photonSpreadNs);
                     fWriter.AddHit(bid, raw, tp.clockFreqMHz);
                 }
             }

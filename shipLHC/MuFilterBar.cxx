@@ -138,26 +138,27 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
             bar.farMirrorRefl = det.GetConfParOr("MuFilter/DownstreamHFarMirrorReflectivity", 0.40f);
         }
     }
+    bar.nRoundTrips = det.GetConfParIOr("MuFilter/OpticalRoundTrips", 3);
     bar.scintRiseTime  = det.GetConfParOr("MuFilter/ScintRiseTime", 0.9f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     bar.scintDecayTime = det.GetConfParOr("MuFilter/ScintDecayTime", 2.1f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
 
     const Double_t vOverNominal = det.GetConfParOr("MuFilter/SiPMVOver", 2.7f);
+    const Double_t vOverSmall   = det.GetConfParOr("MuFilter/SiPMVOverSmall", 5.0f); // S14160-3010PS, nominal placeholder (small SiPMs are not used)
     const Double_t vOverSpread  = det.GetConfParOr("MuFilter/SiPMVOverSpread", 0.05f); // ~0.1 V typ. p-p
 
     auto populateSiPMs = [&](std::vector<SiPM>& vec, Bool_t hasGel, Double_t nCoupling) {
         vec.clear();
         vec.reserve(std::max(0, bar.nSiPMs));
         for (Int_t j = 0; j < bar.nSiPMs; ++j) {
+            const Bool_t isSmall = (bar.subsystem == 1 && (j == 2 || j == 5));
             SiPM s;
-            s.channelIndex = j;
-            s.isSmall = (bar.subsystem == 1 && (j == 2 || j == 5));
-            if (s.isSmall) {
-                s.area = 0.04;   // 2x2 mm^2 small [cm^2]
-                s.nCells = 1569; // 50 um pixel pitch
+            if (isSmall) {
+                s = SiPM::MakeS14160_3010PS(vOverSmall); // 3x3 mm^2, 10 um pitch
             } else {
-                s.area = 0.09;   // 3x3 mm^2 large [cm^2]
-                s.nCells = 3531; // S14160/S14161-3050HS
+                s.area = 0.36;    // 6x6 mm^2 large [cm^2]
+                s.nCells = 14331; // S14160/S14161-6050HS
             }
+            s.channelIndex = j;
             if (bar.nSiPMs > 1) {
                 s.posAlongEnd = (static_cast<Double_t>(j) + 0.5 - 0.5 * bar.nSiPMs) * (bar.width / bar.nSiPMs);
             } else {
@@ -165,7 +166,7 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
             }
             s.hasGel = hasGel;
             s.nCoupling = nCoupling;
-            Double_t vCh = vOverNominal;
+            Double_t vCh = isSmall ? vOverSmall : vOverNominal;
             if (vOverSpread > 0.) {
                 vCh += gRandom->Gaus(0., vOverSpread);
             }
@@ -189,7 +190,8 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
 
     const Double_t d = std::max(0., distCm);
     if (length > 0. && d <= length) {
-        if (fLUTLeft.empty() || fLUTLength != length || fLUTWallR != wallReflectivity || fLUTFarR != farMirrorRefl) {
+        if (fLUTLeft.empty() || fLUTLength != length || fLUTWallR != wallReflectivity || fLUTFarR != farMirrorRefl
+            || fLUTRoundTrips != nRoundTrips) {
             constexpr Int_t nGrid = 101;
             fLUTLeft.resize(nGrid);
             fLUTRight.resize(nGrid);
@@ -203,6 +205,7 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
             fLUTLength = length;
             fLUTWallR = wallReflectivity;
             fLUTFarR = farMirrorRefl;
+            fLUTRoundTrips = nRoundTrips;
         }
         const std::vector<LightTransportResult>* lut = &fLUTLeft;
         if (isRightEnd && !fLUTRight.empty()) {
@@ -216,6 +219,7 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
         res.nExit = visibleEnergyMeV * (r0.nExit + frac * (r1.nExit - r0.nExit));
         res.meanTransitTime = r0.meanTransitTime + frac * (r1.meanTransitTime - r0.meanTransitTime);
         res.timeDispersion = r0.timeDispersion + frac * (r1.timeDispersion - r0.timeDispersion);
+        res.directTimeSpread = r0.directTimeSpread + frac * (r1.directTimeSpread - r0.directTimeSpread);
         return res;
     }
 
@@ -259,6 +263,10 @@ LightTransportResult MuFilterBar::TransportExact(Double_t distCm, Bool_t isRight
     Double_t sumW = 0.;
     Double_t sumWT = 0.;
     Double_t sumWT2 = 0.;
+    Double_t sumLate = 0.;
+    Double_t sumDirect = 0.;
+    Double_t sumDirectT = 0.;
+    Double_t sumDirectT2 = 0.;
 
     for (Int_t i = 0; i < nBins; ++i) {
         const Double_t mu = (i + 0.5) * dMu;
@@ -311,6 +319,9 @@ LightTransportResult MuFilterBar::TransportExact(Double_t distCm, Bool_t isRight
         sumW += wFwd;
         sumWT += wFwd * dtFwd;
         sumWT2 += wFwd * dtFwd * dtFwd;
+        sumDirect += wFwd;
+        sumDirectT += wFwd * dtFwd;
+        sumDirectT2 += wFwd * dtFwd * dtFwd;
 
         // Backward-emitted photons reflected off the far end (mirror or dielectric Fresnel)
         if (includeFarReflection) {
@@ -327,11 +338,26 @@ LightTransportResult MuFilterBar::TransportExact(Double_t distCm, Bool_t isRight
                 sumW += wBwd;
                 sumWT += wBwd * dtBwd;
                 sumWT2 += wBwd * dtBwd * dtBwd;
+
+                // Light sent back by the readout end and returned by the far end. It arrives
+                // several ns late, so it adds to the light yield but not to the timing sums.
+                Double_t rTrips = 1.0;
+                for (Int_t k = 1; k <= nRoundTrips; ++k) {
+                    rTrips *= rFar * (1.0 - T);
+                    const Double_t extra = 2.0 * k * length;
+                    const Double_t late = wallSurvival(d + extra) * std::exp(-(d + extra) / (attLength * mu))
+                                        + rFar * wallSurvival(dBwd + extra) * std::exp(-(dBwd + extra) / (attLength * mu));
+                    sumLate += 0.5 * rTrips * T * late * dMu;
+                }
             }
         }
     }
 
-    res.nExit = lightYield * sumW;
+    res.nExit = lightYield * (sumW + sumLate);
+    if (sumDirect > 0.) {
+        const Double_t meanDirect = sumDirectT / sumDirect;
+        res.directTimeSpread = std::sqrt(std::max(0., sumDirectT2 / sumDirect - meanDirect * meanDirect));
+    }
     if (sumW > 0.) {
         const Double_t meanOpt = sumWT / sumW;
         const Double_t varOpt = std::max(0., sumWT2 / sumW - meanOpt * meanOpt);

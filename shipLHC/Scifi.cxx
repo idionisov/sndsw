@@ -122,6 +122,7 @@ void Scifi::ConstructOpGeometry()
     if (!scintillator)
         LOG(FATAL) << "Scifi: no medium Polystyrene for the Birks constant";
     gMC->SetMaterialProperty(scintillator->GetId(), "BIRKS_CONSTANT", fBirksConstant);
+    G4EmParameters::Instance()->SetBirksActive(true);
     LOG(INFO) << "Scifi quenching: SCSF-78 Table 2 spline (ionising) + G4EmSaturation k_B "
               << fBirksConstant / (ShipUnit::cm / ShipUnit::MeV) << " cm/MeV (Polystyrene NIEL), normalised at "
               << mipDEdx / (ShipUnit::MeV / ShipUnit::cm) << " MeV/cm (light yield " << fMipLightYield << ")";

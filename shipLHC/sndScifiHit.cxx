@@ -96,7 +96,7 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
         timedPhotons.emplace_back(arrival_time, transport.nExit);
         if (arrival_time < earliestToA) {
             earliestToA = arrival_time;
-            earliestDispersion = transport.timeDispersion;
+            earliestDispersion = transport.directTimeSpread;
         }
      }
      for (const auto& tp : timedPhotons) {
@@ -105,8 +105,8 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
          }
      }
      const SiPMResponse resp = sipm.Detect(totalIncidentPhotons * optScale, qdcGateNs);
-     const Double_t arrivalNs = gRandom->Gaus(earliestToA, std::hypot(earliestDispersion, sipm.sptr));
-     const TOFPETRawHit raw = tofpet.Digitize(arrivalNs, resp.chargePC, 0, 0, 0);
+     const Double_t photonSpreadNs = std::hypot(earliestDispersion, sipm.sptr);
+     const TOFPETRawHit raw = tofpet.Digitize(earliestToA, resp.chargePC, 0, 0, 0, resp.nFiredCells, photonSpreadNs);
 
      if (raw.accepted && resp.nEffectivePE > nphe_min) {
          flag = true;

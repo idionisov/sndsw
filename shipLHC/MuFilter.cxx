@@ -135,6 +135,7 @@ void MuFilter::ConstructOpGeometry()
 	if (!scintillator)
 		LOG(FATAL) << "MuFilter: no medium polyvinyltoluene for the Birks constant";
 	gMC->SetMaterialProperty(scintillator->GetId(), "BIRKS_CONSTANT", fBirksConstant);
+	G4EmParameters::Instance()->SetBirksActive(true);
 	LOG(INFO) << "MuFilter quenching: G4EmSaturation k_B " << fBirksConstant / (ShipUnit::cm / ShipUnit::MeV)
 	          << " cm/MeV (polyvinyltoluene), Onsager eta_eh " << fOnsagerEtaEH << ", (dE/dx)_0 "
 	          << fOnsagerDEdxScale / (ShipUnit::MeV / ShipUnit::cm) << " MeV/cm, normalised at "

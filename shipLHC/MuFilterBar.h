@@ -13,6 +13,7 @@ struct LightTransportResult
     Double_t nExit = 0.;           // expected number of photons exiting the bar end
     Double_t meanTransitTime = 0.; // mean optical transit time <dt> [ns]
     Double_t timeDispersion = 0.;  // RMS optical transit-time spread sigma_t [ns]
+    Double_t directTimeSpread = 0.; // RMS optical spread of the direct light only, without emission time [ns]
 };
 
 /**
@@ -38,6 +39,7 @@ class MuFilterBar
     Double_t lightYield = 10000.;// intrinsic scintillation yield [photons / MeV]
     Double_t wallReflectivity = 1.0; // TIR wall reflectivity per bounce (1.0 = ideal)
     Double_t farMirrorRefl = -1.0;   // opposite-end mirror reflectivity (<0: dielectric Fresnel)
+    Int_t    nRoundTrips = 3;        // extra end-to-end round trips counted in the light yield (0 = off)
     Double_t scintRiseTime = 0.9;    // scintillator rise time tau_R [ns]
     Double_t scintDecayTime = 2.1;   // scintillator decay time tau_F [ns]
 
@@ -83,6 +85,7 @@ class MuFilterBar
     mutable Double_t fLUTLength = -1.;
     mutable Double_t fLUTWallR = -1.;
     mutable Double_t fLUTFarR = -2.;
+    mutable Int_t fLUTRoundTrips = -1;
 };
 
 #endif
