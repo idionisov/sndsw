@@ -38,6 +38,7 @@ class DigiTaskSND : public FairTask
     void digitizeMuFilter();
     void digitizeScifi();
     void applyEventWindow();
+    void applyScifiCommonModeDroop();
     void clusterScifi();
 
     Scifi* scifi;

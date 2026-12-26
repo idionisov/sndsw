@@ -124,9 +124,10 @@ if _digi_profile in ("tb23", "ti18"):
   _gdir = os.path.join(os.environ.get("SNDSW_ROOT", ""), "geometry")
   if _gdir and _gdir not in _sys.path and os.path.isdir(_gdir):
     _sys.path.insert(0, _gdir)
-  from mufi_digi_v5_presets import apply_mufi_digi_v5_to_det
+  from mufi_digi_v5_presets import apply_mufi_digi_v5_to_det, apply_scifi_digi_v5_to_det
   apply_mufi_digi_v5_to_det(mufiDet, default_profile=_digi_profile)
-  print("Applied MuFilter v5 digi preset:", _digi_profile)
+  apply_scifi_digi_v5_to_det(scifiDet, default_profile=_digi_profile)
+  print("Applied MuFilter+Scifi v5 digi preset:", _digi_profile)
 
 # Fair digitization task
 if options.FairTask_digi:

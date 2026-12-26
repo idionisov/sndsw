@@ -71,8 +71,19 @@ TOFPET TOFPET::FromScifiConfig(const Scifi& det)
     t.tauScintDecayNs = det.GetConfParOr("Scifi/TOFPETTauScintDecayNs", det.GetConfParOr("Scifi/ScintDecayTime", 2.8f * Float_t(ShipUnit::ns))) / ShipUnit::ns;
     t.tauRecNs        = det.GetConfParOr("Scifi/TOFPETTauRecNs", 21.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.tauInNs         = det.GetConfParOr("Scifi/TOFPETTauInNs", 52.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+    t.deadTimeNs      = det.GetConfParOr("Scifi/TOFPETDeadTimeNs", 100.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.lsbThrT1_mV   = det.GetConfParOr("Scifi/TOFPETLsbThrT1mV", 4.468f);
     t.lsbThrT2_mV   = det.GetConfParOr("Scifi/TOFPETLsbThrT2mV", 7.502f);
     t.lsbThrE_mV    = det.GetConfParOr("Scifi/TOFPETLsbThrEmV", 13.026f);
+    t.vNoiseT_mV    = det.GetConfParOr("Scifi/TOFPETVNoiseTmV", 1.2f);
+    t.vSat_mV       = det.GetConfParOr("Scifi/TOFPETVSatMv", 400.0f);
+    t.qdcBaseLSB_pC = det.GetConfParOr("Scifi/TOFPETQdcBaseLsbPC", 9.0f);
+    t.qdcRMS_LSB    = det.GetConfParOr("Scifi/TOFPETQdcRmsLSB", 1.5f);
+    t.qdcMaxRange_LSB = det.GetConfParOr("Scifi/TOFPETQDCMaxRangeLSB", 400.0f);
+    t.qdcNomRange_LSB = det.GetConfParOr("Scifi/TOFPETQDCNomRangeLSB", -1.0f);
+    t.qdcMaxScale   = det.GetConfParOr("Scifi/TOFPETQDCMaxScale", 1.0f);
+    t.qdcOffset     = det.GetConfParOr("Scifi/TOFPETQdcOffset", 0.0f);
+    t.maskSatLimit  = det.GetConfParOr("Scifi/TOFPETMaskSatLimit", 0.0f);
+    t.allowNegativeQDC = (det.GetConfParOr("Scifi/TOFPETAllowNegativeQDC", 1.0f) != 0.0f);
     return t;
 }

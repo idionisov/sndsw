@@ -1,0 +1,51 @@
+{
+  "stage": "scifi_v5_tb23_final",
+  "profile": "tb23",
+  "hardware_config_source": "/eos/user/i/idioniso/Digi/configs/tb23 (scifi_hw_tb23.npz scalar mean, run_100678)",
+  "source_tune_json": "/tmp/scifi_tune/scifi_final_params.json",
+  "tuned_params": {
+    "k_opt": 0.480681209399407,
+    "qdcOffset": -0.95,
+    "qdcMaxScale": 0.066,
+    "cmPedAlpha": 0.055,
+    "cmNoiseAlpha": 0.06,
+    "cmLoadAlpha": 6.01482435752076e-06,
+    "vOverDroopAlpha": 3.3769942231227916e-07,
+    "v_over": 3.8083397836357733,
+    "gainScale": 1.067,
+    "pdeScale": 1.0,
+    "pCtScale": 0.9588926189610324,
+    "pAp": 0.0045802377488065905,
+    "tauRecSipmNs": 27.358042692018785,
+    "nCells": 104,
+    "p_xtalk_adj": 0.05988902105768105,
+    "tauInNs": 7.434975164949323,
+    "tauRecTofpetNs": 3.2816273252102626,
+    "tauScintRiseNs": 0.0,
+    "tauScintDecayNs": 2.8,
+    "vSat_mV": 400.0,
+    "vNoiseT_mV": 1.6194878691818835,
+    "qdcRMS_LSB": 2.2534824020742183,
+    "qdcBaseLSB_pC": 9.0,
+    "deadTimeNs": 100.0,
+    "maskSatLimit": 0.95,
+    "allowNegativeQDC": 1
+  },
+  "hw_scalars": {
+    "clockFreqMHz": 160.0,
+    "g_t": 3000.0,
+    "g_e": 300.0,
+    "g_q": 3.65,
+    "requireT2": 1,
+    "thrT1_mV": 89.36,
+    "thrT2_mV": 236.03,
+    "thrE_mV": 807.61,
+    "qdcIntgCycles": 36,
+    "t1DelayNs": 0.0,
+    "eventWindowNs": 100.0,
+    "qdcNomRange_LSB": 297.84
+  },
+  "masked_channels": [
+    1101097
+  ]
+}

@@ -29,6 +29,21 @@ sndScifiHit::sndScifiHit(Int_t detID)
 {
  flag = true;
 }
+// -----   Pre-digitized constructor   -------------------------------------
+sndScifiHit::sndScifiHit(Int_t detID, Float_t qdc, Float_t timeNs, Bool_t valid)
+  : SndlhcHit(detID)
+{
+ nSides = 1;
+ nSiPMs = 1;
+ for (unsigned int j = 0; j < 16; ++j) {
+    signals[j] = -1;
+    times[j] = -1;
+ }
+ fDetectorID = detID;
+ flag = valid;
+ signals[0] = qdc;
+ times[0] = timeNs;
+}
 // -----   constructor from point class  ------------------------------------------
 sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<Float_t> W)
 {

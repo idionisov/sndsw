@@ -18,6 +18,8 @@ class sndScifiHit : public SndlhcHit
     explicit sndScifiHit(Int_t detID);
     //  Constructor from ScifiPoint
     sndScifiHit(int detID,std::vector<ScifiPoint*>,std::vector<Float_t>);
+    //  Constructor from pre-digitized waveform result (DigiTaskSND v5)
+    sndScifiHit(Int_t detID, Float_t qdc, Float_t timeNs, Bool_t valid = kTRUE);
 
  /** Destructor **/
     virtual ~sndScifiHit();
@@ -26,6 +28,9 @@ class sndScifiHit : public SndlhcHit
 	void Print() ;
 	Float_t GetEnergy();
 
+	void AddSignalShift(Double_t dQdc) {
+		signals[0] = static_cast<Float_t>(static_cast<Double_t>(signals[0]) + dQdc);
+	}
 	void setInvalid() {flag = false;}
 	bool isValid() const {return flag;}
 	Int_t GetStation(){return floor(fDetectorID/1000000);}

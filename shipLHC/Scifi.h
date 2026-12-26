@@ -65,23 +65,17 @@ public:
         }
         return fFiber;
     }
-    const SiPM& GetSiPM() const {
-        if (!fSiPMInit) {
-            fSiPM = SiPM::MakeS13552(GetConfParOr("Scifi/SiPMVOver", 3.5f));
-            fSiPM.nCells = static_cast<Int_t>(GetConfParOr("Scifi/SiPMNCells", 104.0f));
-            fSiPMInit = kTRUE;
-        }
-        return fSiPM;
-    }
-    const TOFPET& GetTOFPET() const {
-        if (!fTOFPETInit) {
-            fTOFPET = TOFPET::FromScifiConfig(*this);
-            fTOFPETInit = kTRUE;
-        }
-        return fTOFPET;
-    }
+    const SiPM& GetSiPM() const;
+    const TOFPET& GetTOFPET() const;
     Int_t       GetConfParI(TString name){return conf_ints[name];}
     TString  GetConfParS(TString name){return conf_strings[name];}
+    TString  GetConfParSOr(const TString& name, const TString& fallback = "") const {
+        auto it = conf_strings.find(name);
+        if (it != conf_strings.end()) {
+            return it->second;
+        }
+        return fallback;
+    }
     std::vector<Float_t> GetConfParVector(TString name){return conf_vectors[name];}
     void InitEvent(SNDLHCEventHeader *e);
 

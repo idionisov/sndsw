@@ -1075,4 +1075,35 @@ ScifiPoint* Scifi::AddHit(Int_t trackID, Int_t detID,
                                        time, length, eLoss, pdgCode);
 }
 
+const SiPM& Scifi::GetSiPM() const
+{
+    if (!fSiPMInit) {
+        fSiPM = SiPM::MakeS13552(GetConfParOr("Scifi/SiPMVOver", 3.5f));
+        fSiPM.nCells = static_cast<Int_t>(GetConfParOr("Scifi/SiPMNCells", 104.0f));
+        fSiPM.gainScale = GetConfParOr("Scifi/SiPMGainScale", 1.0f);
+        fSiPM.pde = std::clamp(static_cast<Double_t>(fSiPM.pde) * GetConfParOr("Scifi/SiPMPdeScale", 1.0f), 0.01, 1.0);
+        fSiPM.pCt = std::clamp(static_cast<Double_t>(fSiPM.pCt) * GetConfParOr("Scifi/SiPMPCtScale", 1.0f), 0.0, 0.90);
+        const Float_t pApPar = GetConfParOr("Scifi/SiPMPAp", -1.0f);
+        if (pApPar >= 0.0f) {
+            fSiPM.pAp = pApPar;
+        }
+        const Float_t tauRecPar = GetConfParOr("Scifi/SiPMTauRecNs", -1.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+        if (tauRecPar > 0.0f) {
+            fSiPM.tauRec = tauRecPar;
+        }
+        fSiPMInit = kTRUE;
+    }
+    return fSiPM;
+}
+
+const TOFPET& Scifi::GetTOFPET() const
+{
+    if (!fTOFPETInit) {
+        fTOFPET = TOFPET::FromScifiConfig(*this);
+        fTOFPET.ConvolvedPeakPerNs();
+        fTOFPETInit = kTRUE;
+    }
+    return fTOFPET;
+}
+
 ClassImp(Scifi)

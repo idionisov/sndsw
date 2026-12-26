@@ -58,6 +58,7 @@ class MuFilter : public FairDetector
 			auto it = fTOFPETs.find(subsystem);
 			if (it == fTOFPETs.end()) {
 				it = fTOFPETs.emplace(subsystem, TOFPET::FromMuFilterConfig(*this, subsystem)).first;
+				it->second.ConvolvedPeakPerNs();
 			}
 			return it->second;
 		}

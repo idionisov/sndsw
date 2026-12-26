@@ -156,7 +156,7 @@ def _build_v5_conf_dict(profile):
 
 
 def apply_mufi_digi_v5(c, default_profile="ti18"):
-    """Apply tuned MuFilter v5 parameters to a ConfigRegistry geometry config.
+    """Apply tuned MuFilter and SciFi v5 parameters to a ConfigRegistry geometry config.
 
     Respects optional env override SNDSW_MUFI_DIGI_PROFILE in {'tb23', 'ti18', 'orig'}.
     """
@@ -169,6 +169,8 @@ def apply_mufi_digi_v5(c, default_profile="ti18"):
     mf = c.MuFilter
     for key, val in _build_v5_conf_dict(profile).items():
         setattr(mf, key, val)
+    if hasattr(c, "Scifi"):
+        apply_scifi_digi_v5(c, default_profile=profile)
     return profile
 
 
@@ -189,4 +191,98 @@ def apply_mufi_digi_v5_to_det(mufi_det, default_profile="ti18"):
             mufi_det.SetConfPar(par_name, int(val))
         else:
             mufi_det.SetConfPar(par_name, float(val))
+    return profile
+
+
+def load_scifi_v5_preset(profile):
+    """Load tuned SciFi v5 parameter JSON for 'tb23' or 'ti18'."""
+    path = os.path.join(_THIS_DIR, f"scifi_digi_params_{profile}_v5.json")
+    with open(path, "r") as f:
+        return json.load(f)
+
+
+def _build_scifi_v5_conf_dict(profile):
+    """Build typed SciFi conf_par dictionary for 'tb23' or 'ti18'.
+
+    All numeric parameters are stored as float so Scifi::GetConfParOr(...) retrieves
+    them uniformly from conf_floats; MaskedChannels is stored as a comma-separated string.
+    """
+    payload = load_scifi_v5_preset(profile)
+    p = payload["tuned_params"]
+    hw = payload["hw_scalars"]
+    pars = {
+        "UseWaveformV5": 1.0,
+        "OpticalScale": float(p["k_opt"]),
+        "SiPMNCells": float(p["nCells"]),
+        "SiPMVOver": float(p["v_over"]),
+        "SiPMGainScale": float(p["gainScale"]),
+        "SiPMPdeScale": float(p["pdeScale"]),
+        "SiPMPCtScale": float(p["pCtScale"]),
+        "SiPMPAp": float(p["pAp"]),
+        "SiPMTauRecNs": float(p["tauRecSipmNs"]) * u.ns,
+        "SiPMPXtalkAdj": float(p["p_xtalk_adj"]),
+        "SiPMVOverDroopAlpha": float(p["vOverDroopAlpha"]),
+        "TOFPETClockMHz": float(hw["clockFreqMHz"]),
+        "TOFPETGainT": float(hw["g_t"]),
+        "TOFPETGainE": float(hw["g_e"]),
+        "TOFPETGainQ": float(hw["g_q"]),
+        "TOFPETRequireT2": float(hw["requireT2"]),
+        "TOFPETThrT1mV": float(hw["thrT1_mV"]),
+        "TOFPETThrT2mV": float(hw["thrT2_mV"]),
+        "TOFPETThrEmV": float(hw["thrE_mV"]),
+        "TOFPETQDCIntgCycles": float(hw["qdcIntgCycles"]),
+        "TOFPETT1DelayNs": float(hw["t1DelayNs"]) * u.ns,
+        "TOFPETEventWindowNs": float(hw["eventWindowNs"]) * u.ns,
+        "TOFPETQDCNomRangeLSB": float(hw["qdcNomRange_LSB"]),
+        "TOFPETQDCMaxScale": float(p["qdcMaxScale"]),
+        "TOFPETQDCMaxRangeLSB": 400.0,
+        "TOFPETQdcOffset": float(p["qdcOffset"]),
+        "TOFPETCmLoadAlpha": float(p["cmLoadAlpha"]),
+        "TOFPETCmPedAlpha": float(p["cmPedAlpha"]),
+        "TOFPETCmNoiseAlpha": float(p["cmNoiseAlpha"]),
+        "TOFPETTauInNs": float(p["tauInNs"]) * u.ns,
+        "TOFPETTauRecNs": float(p["tauRecTofpetNs"]) * u.ns,
+        "TOFPETTauScintRiseNs": float(p["tauScintRiseNs"]) * u.ns,
+        "TOFPETTauScintDecayNs": float(p["tauScintDecayNs"]) * u.ns,
+        "TOFPETVSatMv": float(p["vSat_mV"]),
+        "TOFPETVNoiseTmV": float(p["vNoiseT_mV"]),
+        "TOFPETQdcRmsLSB": float(p["qdcRMS_LSB"]),
+        "TOFPETQdcBaseLsbPC": float(p["qdcBaseLSB_pC"]),
+        "TOFPETDeadTimeNs": float(p["deadTimeNs"]) * u.ns,
+        "TOFPETMaskSatLimit": float(p["maskSatLimit"]),
+        "TOFPETAllowNegativeQDC": float(p["allowNegativeQDC"]),
+        "MaskedChannels": ",".join(str(int(d)) for d in payload.get("masked_channels", [])),
+    }
+    return pars
+
+
+def apply_scifi_digi_v5(c, default_profile="ti18"):
+    """Apply tuned SciFi v5 parameters to a ConfigRegistry geometry config."""
+    profile = os.environ.get("SNDSW_MUFI_DIGI_PROFILE", default_profile).strip().lower()
+    if profile == "orig":
+        return "orig"
+    if profile not in ("tb23", "ti18"):
+        raise ValueError(f"Unsupported SNDSW_MUFI_DIGI_PROFILE={profile!r}; use 'tb23', 'ti18', or 'orig'")
+
+    sf = c.Scifi
+    for key, val in _build_scifi_v5_conf_dict(profile).items():
+        setattr(sf, key, val)
+    return profile
+
+
+def apply_scifi_digi_v5_to_det(scifi_det, default_profile="ti18"):
+    """Apply tuned SciFi v5 parameters directly to a C++ Scifi detector instance."""
+    import ROOT
+    profile = os.environ.get("SNDSW_MUFI_DIGI_PROFILE", default_profile).strip().lower()
+    if profile == "orig":
+        return "orig"
+    if profile not in ("tb23", "ti18"):
+        raise ValueError(f"Unsupported SNDSW_MUFI_DIGI_PROFILE={profile!r}; use 'tb23', 'ti18', or 'orig'")
+
+    for key, val in _build_scifi_v5_conf_dict(profile).items():
+        par_name = ROOT.TString(f"Scifi/{key}")
+        if isinstance(val, str):
+            scifi_det.SetConfPar(par_name, ROOT.TString(val))
+        else:
+            scifi_det.SetConfPar(par_name, float(val))
     return profile
