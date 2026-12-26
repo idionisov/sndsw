@@ -135,12 +135,10 @@ void DigiTaskSND::Exec(Option_t* /*opt*/)
 
 void DigiTaskSND::applyEventWindow()
 {
-    const TOFPET tp = scifi ? scifi->GetTOFPET() : TOFPET();
-    const Int_t maxRelCycles = tp.EventWindowCycles();
-    if (maxRelCycles < 0 || tp.clockFreqMHz <= 0.) {
-        return;
-    }
-    const Double_t clkPeriodNs = 1000.0 / tp.clockFreqMHz;
+    const TOFPET tpScifi = scifi ? scifi->GetTOFPET() : TOFPET();
+    const Int_t scifiMaxRelCycles = tpScifi.EventWindowCycles();
+    const Double_t clkPeriodNs = (tpScifi.clockFreqMHz > 0.) ? (1000.0 / tpScifi.clockFreqMHz) : 6.25;
+    MuFilter* muFilterDet = dynamic_cast<MuFilter*>(gROOT->GetListOfGlobals()->FindObject("MuFilter"));
 
     Long64_t t0Coarse = std::numeric_limits<Long64_t>::max();
     bool hasAny = false;
@@ -148,7 +146,7 @@ void DigiTaskSND::applyEventWindow()
     if (fScifiDigiHitArray) {
         for (int i = 0, n = fScifiDigiHitArray->GetEntries(); i < n; ++i) {
             auto* h = static_cast<sndScifiHit*>(fScifiDigiHitArray->At(i));
-            if (!h || !h->isValid()) {
+            if (!h || !h->isValid() || h->GetTime(0) < 0.) {
                 continue;
             }
             const Long64_t tc = static_cast<Long64_t>(std::floor(h->GetTime(0) / clkPeriodNs));
@@ -177,30 +175,44 @@ void DigiTaskSND::applyEventWindow()
         return;
     }
 
-    if (fScifiDigiHitArray) {
+    if (fScifiDigiHitArray && scifiMaxRelCycles >= 0) {
         for (int i = 0, n = fScifiDigiHitArray->GetEntries(); i < n; ++i) {
             auto* h = static_cast<sndScifiHit*>(fScifiDigiHitArray->At(i));
-            if (!h || !h->isValid()) {
+            if (!h || !h->isValid() || h->GetTime(0) < 0.) {
                 continue;
             }
             const Long64_t rel = static_cast<Long64_t>(std::floor(h->GetTime(0) / clkPeriodNs)) - t0Coarse;
-            if (rel < 0 || rel > maxRelCycles) {
+            if (rel < 0 || rel > scifiMaxRelCycles) {
                 h->setInvalid();
             }
         }
     }
     if (fMuFilterDigiHitArray) {
+        bool removedAny = false;
         for (int i = 0, n = fMuFilterDigiHitArray->GetEntries(); i < n; ++i) {
             auto* h = static_cast<MuFilterHit*>(fMuFilterDigiHitArray->At(i));
             if (!h || !h->isValid()) {
                 continue;
             }
-            for (const auto& kv : h->GetAllTimes(kTRUE, kTRUE, kTRUE)) {
-                const Long64_t rel = static_cast<Long64_t>(std::floor(kv.second / clkPeriodNs)) - t0Coarse;
-                if (rel < 0 || rel > maxRelCycles) {
-                    h->SetMasked(kv.first);
+            const Int_t sub = h->GetSystem() - 1;
+            const TOFPET tpMf = (muFilterDet && sub >= 0 && sub <= 2) ? muFilterDet->GetTOFPET(sub) : TOFPET::MakeMuon();
+            const Int_t mfMaxRelCycles = tpMf.EventWindowCycles();
+            if (mfMaxRelCycles >= 0) {
+                const Double_t mfClkPeriodNs = (tpMf.clockFreqMHz > 0.) ? (1000.0 / tpMf.clockFreqMHz) : clkPeriodNs;
+                for (const auto& kv : h->GetAllTimes(kTRUE, kTRUE, kTRUE)) {
+                    const Long64_t rel = static_cast<Long64_t>(std::floor(kv.second / mfClkPeriodNs)) - t0Coarse;
+                    if (rel < 0 || rel > mfMaxRelCycles) {
+                        h->SetMasked(kv.first);
+                    }
                 }
             }
+            if (h->GetAllSignals(kTRUE, kFALSE, kTRUE).empty()) {
+                fMuFilterDigiHitArray->RemoveAt(i);
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            fMuFilterDigiHitArray->Compress();
         }
     }
 }
@@ -379,11 +391,16 @@ void DigiTaskSND::digitizeMuFilter()
     for (auto it = hitContainer.begin(); it != hitContainer.end(); it++){
         const auto itLoad = planePromptPhotons.find(planeKey(it->first));
         const Double_t plLoad = (itLoad != planePromptPhotons.end()) ? itLoad->second : 0.0;
-        new ((*fMuFilterDigiHitArray)[index]) MuFilterHit(it->first, it->second, plLoad);
+        MuFilterHit* created = new ((*fMuFilterDigiHitArray)[index]) MuFilterHit(it->first, it->second, plLoad);
+        if (!created->isValid()) {
+            fMuFilterDigiHitArray->RemoveAt(index);
+            continue;
+        }
         index++;
         for (auto mcit = mcPoints.begin(); mcit != mcPoints.end(); mcit++){
             if(it->first == mcit->first.first) mcLinks.Add(it->first, mcit->first.second, mcPoints[make_pair(it->first, mcit->first.second)]/norm[it->first]);
         }
     }
+    fMuFilterDigiHitArray->Compress();
     new((*fMuFilterHit2MCPointsArray)[0]) Hit2MCPoints(mcLinks); 
 }

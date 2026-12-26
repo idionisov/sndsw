@@ -1,6 +1,12 @@
+import os
+import sys
 import ROOT as r
 import shipunit as u
 from ShipGeoConfig import AttrDict, ConfigRegistry
+
+_geom_dir = os.path.join(os.environ.get("SNDSW_ROOT", ""), "geometry")
+if _geom_dir and _geom_dir not in sys.path and os.path.isdir(_geom_dir):
+    sys.path.insert(0, _geom_dir)
 from mufi_digi_v5_presets import apply_mufi_digi_v5
 
 if "nuTargetPassive" not in globals():

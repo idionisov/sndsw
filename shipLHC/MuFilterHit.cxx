@@ -82,37 +82,65 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
      if (bar.subsystem == 1 && plane == 3) {
          tofpet.g_q = muFilterDet->GetConfParOr("MuFilter/TOFPETUs4GainQ", 3.65f);
      }
+     Double_t thrT1UsSmall_mV = tofpet.thrT1_mV;
+     Double_t thrT2UsSmall_mV = tofpet.thrT2_mV;
+     Double_t thrEUsSmall_mV  = tofpet.thrE_mV;
      if (bar.subsystem == 0) {
          tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1VtMv", tofpet.thrT1_mV);
          tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2VtMv", tofpet.thrT2_mV);
+         tofpet.thrE_mV  = muFilterDet->GetConfParOr("MuFilter/TOFPETThrEVtMv",  tofpet.thrE_mV);
+         const Int_t vtCycN = muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCyclesVt",
+                                 muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 25));
+         tofpet.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(static_cast<UInt_t>(vtCycN));
+         tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDVt", tofpet.qdc_d);
          tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleVt",
                               muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs", tofpet.qdcMaxScale));
          tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeVt", -1.0f);
      } else if (bar.subsystem == 1) {
          tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1UsMv", tofpet.thrT1_mV);
          tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2UsMv", tofpet.thrT2_mV);
+         tofpet.thrE_mV  = muFilterDet->GetConfParOr("MuFilter/TOFPETThrEUsMv",  tofpet.thrE_mV);
+         thrT1UsSmall_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1UsSmallMv", tofpet.thrT1_mV);
+         thrT2UsSmall_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2UsSmallMv", tofpet.thrT2_mV);
+         thrEUsSmall_mV  = muFilterDet->GetConfParOr("MuFilter/TOFPETThrEUsSmallMv",  tofpet.thrE_mV);
+         const Int_t usCycN = muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCyclesUs",
+                                 muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 25));
+         tofpet.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(static_cast<UInt_t>(usCycN));
          const Double_t usDefMax = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs", tofpet.qdcMaxScale);
          const Double_t usDefNom = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs", -1.0f);
          if (plane <= 1) {
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs01", usDefMax);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs01", usDefNom);
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDUs01", tofpet.qdc_d);
          } else if (plane == 2) {
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs2", usDefMax);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs2", usDefNom);
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDUs2", tofpet.qdc_d);
          } else if (plane == 3) {
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs3", usDefMax);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs3", usDefNom);
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDUs3", tofpet.qdc_d);
          } else {
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs4", usDefMax);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs4", usDefNom);
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDUs4", tofpet.qdc_d);
          }
      } else if (bar.subsystem == 2) {
          tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1DsMv", tofpet.thrT1_mV);
          tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2DsMv", tofpet.thrT2_mV);
+         tofpet.thrE_mV  = muFilterDet->GetConfParOr("MuFilter/TOFPETThrEDsMv",  tofpet.thrE_mV);
          if (detID % 1000 > 59) {
+             const Int_t dsvCycN = muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCyclesDsV",
+                                      muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 25));
+             tofpet.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(static_cast<UInt_t>(dsvCycN));
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDDsV", tofpet.qdc_d);
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleDsV", tofpet.qdcMaxScale);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeDsV", -1.0f);
          } else {
+             const Int_t dshCycN = muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCyclesDsH",
+                                      muFilterDet->GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 25));
+             tofpet.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(static_cast<UInt_t>(dshCycN));
+             tofpet.qdc_d = muFilterDet->GetConfParOr("MuFilter/TOFPETQdcDDsH", tofpet.qdc_d);
              tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleDsH", tofpet.qdcMaxScale);
              tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeDsH", -1.0f);
          }
@@ -324,37 +352,52 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
 
      // SiPM photon-to-avalanche response -> TOFPET2C time-domain ASIC digitization
      for (Int_t i = 0; i < 16; ++i) { fMasked[i] = kFALSE; }
+     bool anyFired = false;
      for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
          const Bool_t isSm = (bar.subsystem == 1 && isShort(static_cast<Int_t>(ch)));
          TOFPET tpLeft = tofpet;
          if (bar.subsystem == 0) tpLeft.qdcOffset = qdcOffVeto;
-         else if (bar.subsystem == 1) tpLeft.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsL;
-         else if (bar.subsystem == 2) tpLeft.qdcOffset = qdcOffDs;
+         else if (bar.subsystem == 1) {
+             tpLeft.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsL;
+             if (isSm) {
+                 tpLeft.thrT1_mV = thrT1UsSmall_mV;
+                 tpLeft.thrT2_mV = thrT2UsSmall_mV;
+                 tpLeft.thrE_mV  = thrEUsSmall_mV;
+             }
+         } else if (bar.subsystem == 2) tpLeft.qdcOffset = qdcOffDs;
          const Double_t photonSpreadLeftNs = std::hypot(earliestSpreadLeftNs, bar.leftSiPMs[ch].sptr);
          const TOFPETRawHit rawLeft = tpLeft.DigitizeWaveform(
              leftChanPulses[ch], 0, static_cast<uint8_t>(ch), 0, leftPromptCells[ch], photonSpreadLeftNs);
+         fMasked[ch] = rawLeft.maskedBySat;
          if (rawLeft.accepted && !rawLeft.maskedBySat) {
              signals[ch] = rawLeft.calibratedQDC;
              times[ch] = rawLeft.calibratedTimeNs;
-             fMasked[ch] = rawLeft.maskedBySat;
+             anyFired = true;
          }
 
          if (nSides > 1) {
              TOFPET tpRight = tofpet;
              if (bar.subsystem == 0) tpRight.qdcOffset = qdcOffVeto;
-             else if (bar.subsystem == 1) tpRight.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsR;
-             else if (bar.subsystem == 2) tpRight.qdcOffset = qdcOffDs;
+             else if (bar.subsystem == 1) {
+                 tpRight.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsR;
+                 if (isSm) {
+                     tpRight.thrT1_mV = thrT1UsSmall_mV;
+                     tpRight.thrT2_mV = thrT2UsSmall_mV;
+                     tpRight.thrE_mV  = thrEUsSmall_mV;
+                 }
+             } else if (bar.subsystem == 2) tpRight.qdcOffset = qdcOffDs;
              const Double_t photonSpreadRightNs = std::hypot(earliestSpreadRightNs, bar.rightSiPMs[ch].sptr);
              const TOFPETRawHit rawRight = tpRight.DigitizeWaveform(
                  rightChanPulses[ch], 1, static_cast<uint8_t>(ch), 0, rightPromptCells[ch], photonSpreadRightNs);
+             fMasked[ch + nSiPMs] = rawRight.maskedBySat;
              if (rawRight.accepted && !rawRight.maskedBySat) {
                  signals[ch + nSiPMs] = rawRight.calibratedQDC;
                  times[ch + nSiPMs] = rawRight.calibratedTimeNs;
-                 fMasked[ch + nSiPMs] = rawRight.maskedBySat;
+                 anyFired = true;
              }
          }
      }
-     flag = true;
+     flag = anyFired;
      LOG(DEBUG) << "signal created";
 }
 

@@ -37,6 +37,124 @@ def load_v5_preset(profile):
         return json.load(f)
 
 
+def _build_v5_conf_dict(profile):
+    """Build typed MuFilter conf_par dictionary for 'tb23' or 'ti18'."""
+    payload = load_v5_preset(profile)
+    p = payload["tuned_params"]
+    pars = {
+        # Fixed hardware / waveform TOFPET2 parameters
+        "TOFPETClockMHz": 160.0,
+        "TOFPETGainT": 3000.0,
+        "TOFPETGainE": 300.0,
+        "TOFPETVetoGainQ": 2.50,
+        "TOFPETUsGainQ": 2.50,
+        "TOFPETDsGainQ": 2.50,
+        "TOFPETUs4GainQ": 3.65 if profile == "tb23" else 2.50,
+        "TOFPETQDCIntgCycles": 25,
+        "TOFPETDeadTimeNs": 100.0 * u.ns,
+        "TOFPETEventWindowNs": 100.0 * u.ns,
+        "TOFPETTauRecNs": float(p["tauRecNs"]) * u.ns,
+        "TOFPETTauInNs": float(p.get("tauInNs", 52.0)) * u.ns,
+        "TOFPETLsbThrT1mV": 4.468,
+        "TOFPETLsbThrT2mV": 13.026,
+        "TOFPETLsbThrEmV": 13.026,
+        "TOFPETVSatMv": 400.0,
+        "TOFPETQdcBaseLsbPC": 9.0,
+        "TOFPETMaskSatLimit": 0.95,
+        "TOFPETAllowNegativeQDC": 1,
+        "SiPMVOverSpread": 0.0,
+    }
+
+    if profile == "tb23":
+        pars.update({
+            "TOFPETThrT1mV": 143.0,
+            "TOFPETThrT2mV": 195.4,
+            "TOFPETThrEmV": 195.4,
+            "SkipShortUs": 1,
+            "SiPMVOverSmall": float(p["v_over"]),
+        })
+        for pl in range(5):
+            pars[f"Upstream{pl}HasGelLeft"] = 0
+            pars[f"Upstream{pl}HasGelRight"] = 0
+    else:
+        pars.update({
+            "TOFPETThrT1mV": 134.04,
+            "TOFPETThrT2mV": 195.39,
+            "TOFPETThrT1UsMv": 134.04,
+            "TOFPETThrT2UsMv": 130.26,
+            "TOFPETThrEUsMv": 130.26,
+            "TOFPETThrT1UsSmallMv": 89.36,
+            "TOFPETThrT2UsSmallMv": 65.13,
+            "TOFPETThrEUsSmallMv": 65.13,
+            "TOFPETThrEmV": 130.26,
+            "TOFPETQDCIntgCyclesVt": 26,
+            "TOFPETQDCIntgCyclesUs": 25,
+            "TOFPETQDCIntgCyclesDsH": 25,
+            "TOFPETQDCIntgCyclesDsV": 24,
+            "TOFPETQdcDVt": 343.39,
+            "TOFPETQdcDUs01": 298.52,
+            "TOFPETQdcDUs2": 310.08,
+            "TOFPETQdcDUs3": 287.11,
+            "TOFPETQdcDUs4": 293.95,
+            "TOFPETQdcDDsH": 290.12,
+            "TOFPETQdcDDsV": 300.28,
+            "SkipShortUs": 0,
+            "SiPMVOverSmall": float(p["v_over_small"]),
+        })
+
+    # Tuned SiPM, electronic noise, saturation & common-mode droop
+    pars.update({
+        "SiPMVOver": float(p["v_over"]),
+        "SiPMGainScale": 1.0,
+        "TOFPETVNoiseTmV": float(p["vNoiseT_mV"]),
+        "TOFPETQdcRmsLSB": float(p["qdcRMS_LSB"]),
+        "TOFPETCmLoadAlphaUs": float(p["cmLoadAlpha_us"]),
+        "TOFPETCmLoadAlphaDs": float(p["cmLoadAlpha_ds"]),
+        "TOFPETQDCMaxScaleUs": float(p["qdcMaxScale_us"]),
+        "TOFPETQDCMaxScaleUs01": float(p["qdcMaxScale_us01"]),
+        "TOFPETQDCMaxScaleUs2": float(p["qdcMaxScale_us2"]),
+        "TOFPETQDCMaxScaleUs3": float(p["qdcMaxScale_us3"]),
+        "TOFPETQDCMaxScaleUs4": float(p["qdcMaxScale_us4"]),
+        "TOFPETQDCMaxScaleDsH": float(p["qdcMaxScale_dsh"]),
+        "TOFPETQDCMaxScaleDsV": float(p["qdcMaxScale_dsv"]),
+        "TOFPETQDCMaxScaleVt": float(p.get("qdcMaxScale_vt", p["qdcMaxScale_us01"])),
+    })
+    pars.update(_NOMINAL_QDC_SPAN[profile])
+
+    # Half-plane / subsystem optical couplings & QDC pedestal/static-cal offsets
+    for pl in range(5):
+        for side_json, side_cfg in (("L", "Left"), ("R", "Right")):
+            pars[f"OpticalScaleUsPl{pl}{side_cfg}"] = float(p[f"k_us_pl{pl}_{side_json}"])
+            pars[f"QdcOffsetUsPl{pl}{side_cfg}"] = float(p[f"off_us_pl{pl}_{side_json}"])
+
+    if "k_us_sm" in p:
+        pars["OpticalScaleUsSmall"] = float(p["k_us_sm"])
+        pars["QdcOffsetUsSmall"] = float(p["off_us_sm"])
+
+    if "k_vt0" in p:
+        for pl in (0, 1):
+            pars[f"OpticalScaleVetoPl{pl}"] = float(p[f"k_vt{pl}"])
+            pars[f"QdcOffsetVt{pl}"] = float(p[f"off_vt{pl}"])
+        pars["OpticalScaleVeto"] = float(0.5 * (p["k_vt0"] + p["k_vt1"]))
+
+    if "k_dsh_pl0" in p:
+        for pl in range(3):
+            pars[f"OpticalScaleDsHPl{pl}"] = float(p[f"k_dsh_pl{pl}"])
+            pars[f"QdcOffsetDsHPl{pl}"] = float(p[f"off_dsh_pl{pl}"])
+        pars["OpticalScaleDsH"] = float(p["k_dsh_pl1"])
+        pars["QdcOffsetDsH"] = float(p["off_dsh_pl1"])
+    else:
+        pars["OpticalScaleDsH"] = float(p["k_dsh"])
+        pars["QdcOffsetDsH"] = float(p["off_dsh"])
+
+    pars["OpticalScaleDsV"] = float(p["k_dsv"])
+    pars["QdcOffsetDsV"] = float(p["off_dsv"])
+
+    dead = payload.get("dead_non_sm_channels", [])
+    pars["MaskedChannels"] = ",".join(f"{int(d)}:{int(ch)}" for d, ch in dead)
+    return pars
+
+
 def apply_mufi_digi_v5(c, default_profile="ti18"):
     """Apply tuned MuFilter v5 parameters to a ConfigRegistry geometry config.
 
@@ -48,96 +166,27 @@ def apply_mufi_digi_v5(c, default_profile="ti18"):
     if profile not in ("tb23", "ti18"):
         raise ValueError(f"Unsupported SNDSW_MUFI_DIGI_PROFILE={profile!r}; use 'tb23', 'ti18', or 'orig'")
 
-    payload = load_v5_preset(profile)
-    p = payload["tuned_params"]
     mf = c.MuFilter
-
-    # Fixed hardware / waveform TOFPET2 parameters
-    mf.TOFPETClockMHz = 160.0
-    mf.TOFPETGainT = 3000.0
-    mf.TOFPETGainE = 300.0
-    mf.TOFPETVetoGainQ = 2.50
-    mf.TOFPETUsGainQ = 2.50
-    mf.TOFPETDsGainQ = 2.50
-    mf.TOFPETUs4GainQ = 3.65 if profile == "tb23" else 2.50
-    mf.TOFPETQDCIntgCycles = 25
-    mf.TOFPETDeadTimeNs = 100.0 * u.ns
-    mf.TOFPETEventWindowNs = 100.0 * u.ns
-    mf.TOFPETTauRecNs = float(p["tauRecNs"]) * u.ns
-    mf.TOFPETTauInNs = float(p.get("tauInNs", 52.0)) * u.ns
-    mf.TOFPETLsbThrT1mV = 4.468
-    mf.TOFPETLsbThrT2mV = 13.026
-    mf.TOFPETLsbThrEmV = 13.026
-    mf.TOFPETVSatMv = 400.0
-    mf.TOFPETQdcBaseLsbPC = 9.0
-    mf.TOFPETMaskSatLimit = 0.95
-    mf.TOFPETAllowNegativeQDC = 1
-
-    if profile == "tb23":
-        mf.TOFPETThrT1mV = 143.0
-        mf.TOFPETThrT2mV = 195.4
-        mf.TOFPETThrEmV = 195.4
-        for pl in range(5):
-            setattr(mf, f"Upstream{pl}HasGelLeft", 0)
-            setattr(mf, f"Upstream{pl}HasGelRight", 0)
-        mf.SkipShortUs = 1
-        mf.SiPMVOverSmall = float(p["v_over"])
-    else:
-        mf.TOFPETThrT1mV = 134.04
-        mf.TOFPETThrT2mV = 195.39
-        mf.TOFPETThrT1UsMv = 134.04
-        mf.TOFPETThrT2UsMv = 130.26
-        mf.TOFPETThrEmV = 130.26
-        mf.SkipShortUs = 0
-        mf.SiPMVOverSmall = float(p["v_over_small"])
-
-    # Tuned SiPM, electronic noise, saturation & common-mode droop
-    mf.SiPMVOver = float(p["v_over"])
-    mf.SiPMGainScale = 1.0
-    mf.TOFPETVNoiseTmV = float(p["vNoiseT_mV"])
-    mf.TOFPETQdcRmsLSB = float(p["qdcRMS_LSB"])
-    mf.TOFPETCmLoadAlphaUs = float(p["cmLoadAlpha_us"])
-    mf.TOFPETCmLoadAlphaDs = float(p["cmLoadAlpha_ds"])
-    mf.TOFPETQDCMaxScaleUs = float(p["qdcMaxScale_us"])
-    mf.TOFPETQDCMaxScaleUs01 = float(p["qdcMaxScale_us01"])
-    mf.TOFPETQDCMaxScaleUs2 = float(p["qdcMaxScale_us2"])
-    mf.TOFPETQDCMaxScaleUs3 = float(p["qdcMaxScale_us3"])
-    mf.TOFPETQDCMaxScaleUs4 = float(p["qdcMaxScale_us4"])
-    mf.TOFPETQDCMaxScaleDsH = float(p["qdcMaxScale_dsh"])
-    mf.TOFPETQDCMaxScaleDsV = float(p["qdcMaxScale_dsv"])
-    mf.TOFPETQDCMaxScaleVt = float(p.get("qdcMaxScale_vt", p["qdcMaxScale_us01"]))
-    for key, val in _NOMINAL_QDC_SPAN[profile].items():
+    for key, val in _build_v5_conf_dict(profile).items():
         setattr(mf, key, val)
+    return profile
 
-    # Half-plane / subsystem optical couplings & QDC pedestal/static-cal offsets
-    for pl in range(5):
-        for side_json, side_cfg in (("L", "Left"), ("R", "Right")):
-            setattr(mf, f"OpticalScaleUsPl{pl}{side_cfg}", float(p[f"k_us_pl{pl}_{side_json}"]))
-            setattr(mf, f"QdcOffsetUsPl{pl}{side_cfg}", float(p[f"off_us_pl{pl}_{side_json}"]))
 
-    if "k_us_sm" in p:
-        mf.OpticalScaleUsSmall = float(p["k_us_sm"])
-        mf.QdcOffsetUsSmall = float(p["off_us_sm"])
+def apply_mufi_digi_v5_to_det(mufi_det, default_profile="ti18"):
+    """Apply tuned MuFilter v5 parameters directly to a C++ MuFilter detector instance."""
+    import ROOT
+    profile = os.environ.get("SNDSW_MUFI_DIGI_PROFILE", default_profile).strip().lower()
+    if profile == "orig":
+        return "orig"
+    if profile not in ("tb23", "ti18"):
+        raise ValueError(f"Unsupported SNDSW_MUFI_DIGI_PROFILE={profile!r}; use 'tb23', 'ti18', or 'orig'")
 
-    if "k_vt0" in p:
-        for pl in (0, 1):
-            setattr(mf, f"OpticalScaleVetoPl{pl}", float(p[f"k_vt{pl}"]))
-            setattr(mf, f"QdcOffsetVt{pl}", float(p[f"off_vt{pl}"]))
-        mf.OpticalScaleVeto = float(0.5 * (p["k_vt0"] + p["k_vt1"]))
-
-    if "k_dsh_pl0" in p:
-        for pl in range(3):
-            setattr(mf, f"OpticalScaleDsHPl{pl}", float(p[f"k_dsh_pl{pl}"]))
-            setattr(mf, f"QdcOffsetDsHPl{pl}", float(p[f"off_dsh_pl{pl}"]))
-        mf.OpticalScaleDsH = float(p["k_dsh_pl1"])
-        mf.QdcOffsetDsH = float(p["off_dsh_pl1"])
-    else:
-        mf.OpticalScaleDsH = float(p["k_dsh"])
-        mf.QdcOffsetDsH = float(p["off_dsh"])
-
-    mf.OpticalScaleDsV = float(p["k_dsv"])
-    mf.QdcOffsetDsV = float(p["off_dsv"])
-
-    dead = payload.get("dead_non_sm_channels", [])
-    mf.MaskedChannels = ",".join(f"{int(d)}:{int(ch)}" for d, ch in dead)
+    for key, val in _build_v5_conf_dict(profile).items():
+        par_name = ROOT.TString(f"MuFilter/{key}")
+        if isinstance(val, str):
+            mufi_det.SetConfPar(par_name, ROOT.TString(val))
+        elif isinstance(val, bool) or isinstance(val, int):
+            mufi_det.SetConfPar(par_name, int(val))
+        else:
+            mufi_det.SetConfPar(par_name, float(val))
     return profile

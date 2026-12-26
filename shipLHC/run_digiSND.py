@@ -118,6 +118,16 @@ if better_update:
   print("WARNING: Simulation file preceding the production cut change! Consider regenerating from scratch!")
 ####
 
+_digi_profile = os.environ.get("SNDSW_MUFI_DIGI_PROFILE", "").strip().lower()
+if _digi_profile in ("tb23", "ti18"):
+  import sys as _sys
+  _gdir = os.path.join(os.environ.get("SNDSW_ROOT", ""), "geometry")
+  if _gdir and _gdir not in _sys.path and os.path.isdir(_gdir):
+    _sys.path.insert(0, _gdir)
+  from mufi_digi_v5_presets import apply_mufi_digi_v5_to_det
+  apply_mufi_digi_v5_to_det(mufiDet, default_profile=_digi_profile)
+  print("Applied MuFilter v5 digi preset:", _digi_profile)
+
 # Fair digitization task
 if options.FairTask_digi:
   run = ROOT.FairRunAna()
