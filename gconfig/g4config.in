@@ -35,6 +35,9 @@
 #/tracking/verbose 1
 #/control/cout/ignoreThreadsExcept 0
 
+# Activate Geant4 EmSaturation (Birks) in PreInit before geometry/physics initialization locks G4EmParameters
+/process/em/UseG4EmSaturation true
+
 # Enable local magnetic fields
 /mcDet/setIsLocalMagField true
 

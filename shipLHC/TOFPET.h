@@ -779,7 +779,7 @@ struct TOFPET
             }
 
             const Bool_t fdcrOK = (!requireT2 || t1DelayNs <= 0.0) || (t1Active && (t - tT1Rise >= t1DelayNs));
-            if (doT2 && fdcrOK) {
+            if (t1Active && doT1 && doT2 && fdcrOK) {
                 Bool_t passE = kTRUE;
                 if (requireE || vetoOnE) {
                     const Double_t vOutE_mV = vSat_mV * std::tanh((iIn_pCns * g_e) / std::max(1.0, vSat_mV));
