@@ -6,6 +6,7 @@
  #include <TROOT.h>
  #include <iostream>                 // for operator<<, basic_ostream, endl
  #include <algorithm>                // std::sort
+ #include <unordered_map>            // std::unordered_map
  #include <vector>                   // std::vector
  #include "FairMCEventHeader.h"      // for FairMCEventHeader
  #include "FairLink.h"               // for FairLink
@@ -20,6 +21,9 @@
  #include "MuFilterHit.h"	     // for Muon Filter Hit
  #include "sndCluster.h"	     // for Clusters
  #include "Hit2MCPoints.h"           // for linking hits to true MC points
+ #include "MuFilter.h"               // for MuFilter detector & LUTs
+ #include "MuFilterBar.h"            // for MuFilterBar::Transport & QuenchParticleDeposit
+ #include "ShipUnit.h"               // for ShipUnit::ns, cm, MeV
 
 using std::map;
 using std::vector;
@@ -303,6 +307,7 @@ void DigiTaskSND::digitizeMuFilter()
     map<pair<int, int>, double> mcPoints{};
     map<int, double> norm{};
     int detID{};
+    Double_t t0EvNs = 1e30;
 
     // Fill the map
     for (int k = 0, kEnd = fMuFilterPointArray->GetEntries(); k < kEnd; k++) {
@@ -313,11 +318,68 @@ void DigiTaskSND::digitizeMuFilter()
         hitContainer[detID].push_back(point);
         mcPoints[make_pair(detID, k)] = point->GetEnergyLoss();
         norm[detID]+= point->GetEnergyLoss();
+        const Double_t ptNs = point->GetTime() / ShipUnit::ns;
+        if (ptNs < t0EvNs) t0EvNs = ptNs;
     }
+
+    auto planeKey = [](int d) -> int {
+        const int sys = d / 10000;
+        if (sys == 1) return 10 + (d / 1000) % 10;
+        if (sys == 2) return 20 + (d / 1000) % 10;
+        return (d % 1000 >= 60) ? 31 : 30;
+    };
+    std::unordered_map<int, Double_t> planePromptPhotons;
+    MuFilter* muFilterDet = dynamic_cast<MuFilter*>(gROOT->GetListOfGlobals()->FindObject("MuFilter"));
+    if (muFilterDet && t0EvNs < 1e29) {
+        const Double_t alphaUs = muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaUs", 0.0f);
+        const Double_t alphaDs = muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaDs", 0.0f);
+        if (alphaUs > 0.0 || alphaDs > 0.0) {
+            const Double_t vGel = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedGel", 13.75f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
+            const Double_t vAir = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedAir", 14.60f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
+            for (const auto& kv : hitContainer) {
+                const int d = kv.first;
+                const int sys = d / 10000;
+                if ((sys == 2 && alphaUs <= 0.0) || (sys == 3 && alphaDs <= 0.0) || (sys != 2 && sys != 3)) {
+                    continue;
+                }
+                const MuFilterBar& bar = muFilterDet->GetBar(d);
+                TVector3 leftEnd, rightEnd;
+                muFilterDet->GetPosition(d, leftEnd, rightEnd);
+                const Double_t spdL = bar.hasGelLeft ? vGel : vAir;
+                const Double_t spdR = bar.hasGelRight ? vGel : vAir;
+                Double_t promptSum = 0.0;
+                for (const MuFilterPoint* pt : kv.second) {
+                    Double_t visMeV = 0.0;
+                    if (pt->HasVisibleEnergyLoss()) {
+                        visMeV = pt->GetVisibleEnergyLoss() / ShipUnit::MeV;
+                    } else {
+                        const Double_t pMag = std::sqrt(pt->GetPx()*pt->GetPx() + pt->GetPy()*pt->GetPy() + pt->GetPz()*pt->GetPz());
+                        const Double_t cosTh = (pMag > 0.) ? std::max(0.1, std::abs(pt->GetPz()) / pMag) : 1.0;
+                        const Double_t pathCm = (bar.thickness > 0.) ? (bar.thickness / cosTh) : 1.0;
+                        visMeV = MuFilterBar::QuenchParticleDeposit(pt->GetEnergyLoss() / ShipUnit::MeV, pt->PdgCode(), pMag, pathCm);
+                    }
+                    const TVector3 pos(pt->GetX(), pt->GetY(), pt->GetZ());
+                    const Double_t dL = (leftEnd - pos).Mag() / ShipUnit::cm;
+                    const Double_t dR = (rightEnd - pos).Mag() / ShipUnit::cm;
+                    const Double_t tPt = pt->GetTime() / ShipUnit::ns;
+                    if ((tPt + dL / spdL) - t0EvNs <= 25.0) {
+                        promptSum += bar.Transport(dL, visMeV, kFALSE).nExit;
+                    }
+                    if (bar.nSides > 1 && (tPt + dR / spdR) - t0EvNs <= 25.0) {
+                        promptSum += bar.Transport(dR, visMeV, kTRUE).nExit;
+                    }
+                }
+                planePromptPhotons[planeKey(d)] += promptSum;
+            }
+        }
+    }
+
     int index = 0;
     // Loop over entries of the hitContainer map and collect all hits in same detector element
     for (auto it = hitContainer.begin(); it != hitContainer.end(); it++){
-        new ((*fMuFilterDigiHitArray)[index]) MuFilterHit(it->first, hitContainer[it->first]);
+        const auto itLoad = planePromptPhotons.find(planeKey(it->first));
+        const Double_t plLoad = (itLoad != planePromptPhotons.end()) ? itLoad->second : 0.0;
+        new ((*fMuFilterDigiHitArray)[index]) MuFilterHit(it->first, it->second, plLoad);
         index++;
         for (auto mcit = mcPoints.begin(); mcit != mcPoints.end(); mcit++){
             if(it->first == mcit->first.first) mcLinks.Add(it->first, mcit->first.second, mcPoints[make_pair(it->first, mcit->first.second)]/norm[it->first]);

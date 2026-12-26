@@ -31,6 +31,7 @@ struct TOFPETRawHit
     uint16_t v_fine = 0;      // fine QDC/TOT word (0-1023)
 
     Bool_t   accepted = kFALSE; // true if trigger (T1 / T1&T2 / FDCR) fired
+    Bool_t   maskedBySat = kFALSE; // true if valueSaturation exceeds maskSatLimit
     Double_t timewalkNs = 0.;   // ab-initio TIA threshold crossing delay [ns]
     Double_t calibratedQDC = 0.;// calibrated QDC value (before f_QDC offset)
     Double_t calibratedTimeNs = 0.; // reconstructed timestamp [ns]
@@ -57,25 +58,27 @@ struct TOFPET
     Bool_t   requireT2 = kTRUE;    // true: t1_and_t2 (DTT/FDCR), false: t1 only
     Bool_t   requireE = kFALSE;    // true: require E-trigger to fire (T1 && T2 && E)
     Bool_t   vetoOnE = kFALSE;     // true: reject hit if E-trigger fires (not_e mode)
+    Bool_t   masked = kFALSE;      // true if channel is masked in channels.csv
     Double_t t1DelayNs = 0.0;      // FDCR delay on T1 (0.0=off, 3.0, 6.0, 8.0 ns)
-    UInt_t   qdcIntgCycles = 26;   // integration window in 160 MHz clock cycles
+    UInt_t   qdcIntgCycles = 34;   // Table 27 decoded integration window (N=25 -> 34 clocks = 212.5 ns)
+    Double_t deadTimeNs = 100.0;   // TRIGGERED->READY minimum deadtime [ns] (datasheet Sec 5.8)
     Double_t eventWindowNs = 25.0; // DAQ event-builder coarse-time window [ns] (25 ns TI18, 100 ns TB, <=0 off)
 
     // Analog pulse & discriminator parameters (scintillator * SiPM * TIA)
     Double_t tauScintRiseNs = 0.9; // Scintillator rise time [ns] (EJ-200: 0.9 ns)
     Double_t tauScintDecayNs = 2.1;// Scintillator decay time [ns] (EJ-200: 2.1 ns)
-    Double_t tauRecNs = 21.0;      // SiPM recovery time constant [ns]
+    Double_t tauRecNs = 60.0;      // SiPM recovery time constant [ns] (S14160-6050HS: C_cell*R_q ~ 60 ns)
     Double_t tauInNs = 52.0;       // TIA input RC time constant [ns]
     Double_t tauRiseNs = 5.0;      // Legacy effective rising edge [ns] (kept for backward compatibility)
     Double_t tauFallNs = 50.0;     // Legacy effective fall time [ns] (kept for backward compatibility)
-    Double_t thrT1_mV = 20.0;      // T1 timing threshold above baseline [mV]
-    Double_t thrT2_mV = 220.0;     // T2 amplitude validation threshold [mV]
-    Double_t thrE_mV = 651.3;      // E amplitude threshold above baseline [mV]
+    Double_t thrT1_mV = 143.0;     // T1 timing threshold above baseline [mV] (TB23 US large: 32*4.468)
+    Double_t thrT2_mV = 195.4;     // T2 amplitude validation threshold [mV] (TB23: 15*13.026)
+    Double_t thrE_mV = 195.4;      // E amplitude threshold above baseline [mV]
     Double_t lsbThrT1_mV = 4.468;  // DAC=59 LSB for T1 [mV/DAC]
     Double_t lsbThrT2_mV = 13.026; // DAC=50 (MuFilter) / DAC=56 (SciFi=7.502) LSB for T2 [mV/DAC]
     Double_t lsbThrE_mV = 13.026;  // DAC=50 LSB for E [mV/DAC]
     Double_t vNoiseT_mV = 1.2;     // T-branch RMS noise [mV] (datasheet Table 2)
-    Double_t vSat_mV = 1200.0;     // effective TIA soft-saturation scale [mV]
+    Double_t vSat_mV = 400.0;      // TIA T-branch saturation swing above baseline [mV] (datasheet Table 2)
 
     // Cached peak and normalized lookup tables of the convolved scintillator * SiPM * TIA kernel
     static constexpr Int_t kRiseTableN = 256;
@@ -91,11 +94,16 @@ struct TOFPET
     mutable std::vector<Double_t> cachedFallTable_;
     mutable std::vector<Double_t> cachedJitterTable_; // T1 jitter * sqrt(N photons) [ns] on [0, tPeak]
 
-    // TDC / QDC digitization specs (PETsys TOFPET 2C Table 2)
+    // TDC / QDC digitization specs (PETsys TOFPET 2C Table 2 & Paper Sec 3.4)
     Double_t tdcRMSNs = 0.020;     // intrinsic TDC RMS resolution [ns]
-    Double_t qdcBaseLSB_pC = 3.6;  // QDC LSB at g_q = 1.0 [pC]
-    Double_t qdcRMS_LSB = 0.7;     // QDC electronic noise [LSB]
+    Double_t qdcBaseLSB_pC = 9.0;  // pC*G_Q per LSB: at nominal G_Q=2.50 -> 3.60 pC/LSB (576 pC / 160 LSB); G_Q=1.00 -> 9.0 pC/LSB (~1440 pC)
+    Double_t qdcRMS_LSB = 1.5;     // QDC electronic + cal residual noise [LSB]
     Double_t qdcMaxRange_LSB = 400.0; // linear QDC range [LSB]
+    Double_t qdcNomRange_LSB = -1.0;  // if >0, nominal (qdc_d - f_QDC) plateau span override [LSB]
+    Double_t qdcMaxScale = 1.0;    // fraction of (qdc_d - f_QDC) where QDC plateau occurs
+    Double_t qdcOffset = 0.0;      // additive QDC pedestal/calibration offset [LSB] (applied after saturation/noise)
+    Double_t maskSatLimit = 0.0;   // if >0, flag maskedBySat when v_fine/qdc_d > maskSatLimit
+    Bool_t   allowNegativeQDC = kTRUE; // allow pedestal noise excursions below 0 instead of hard clamp
 
     // TDC calibration parameters: x_tf = c - b*phi - a*phi^2 (inverse of f_TDC)
     Double_t tdc_a = -0.220;
@@ -558,30 +566,53 @@ struct TOFPET
      * nDetected (photons in the pulse) and photonSpreadNs (spread per photon besides the
      * scintillator emission) set the photon-statistics time jitter; nDetected = 0 turns it off.
      */
+    static Double_t LsbDacToMv(Int_t dacCode)
+    {
+        // PETsys TOFPET2 / cubodaq DAC-to-mV step calibration
+        switch (dacCode) {
+            case 48: return 14.718;
+            case 50: return 13.026;
+            case 55: return 8.250;
+            case 56: return 7.502;
+            case 57: return 5.670;
+            case 59: return 4.468;
+            case 60: return 3.330;
+            default: return std::max(0.5, 13.026 - 0.95 * static_cast<Double_t>(dacCode - 50));
+        }
+    }
+
+    static UInt_t DecodeQdcIntgClocks(UInt_t cfgN)
+    {
+        // PETsys TOFPET 2C Datasheet Table 27
+        if (cfgN <= 15U) return cfgN;
+        if (cfgN <= 31U) return 2U * cfgN - 16U;
+        return 4U * cfgN - 78U;
+    }
+
     TOFPETRawHit Digitize(Double_t arrivalTimeNs,
                           Double_t chargePC,
                           uint8_t tofpetId = 0,
                           uint8_t channel = 0,
                           uint8_t tac = 0,
                           Int_t nDetected = 0,
-                          Double_t photonSpreadNs = 0.) const
+                          Double_t photonSpreadNs = 0.,
+                          Double_t trigChargePC = -1.0) const
     {
         TOFPETRawHit hit;
         hit.tofpet_id = tofpetId;
         hit.channel = channel;
         hit.tac = tac;
-        if (chargePC <= 0.) {
+        if (masked || chargePC <= 0.) {
             return hit;
         }
 
         // Convert charge [pC] to TIA T-branch peak voltage [mV] using cached convolved peak
         // V_peak [mV] = Q [pC] * k_peak [ns^-1] * g_t [Ohm] (since 1e-12 * 1e9 * 1e3 = 1)
         UpdatePulseCache();
-        const Double_t vPeakUnclipped_mV = chargePC * cachedPeakPerNs_ * g_t;
-        Double_t vPeak_mV = vSat_mV * std::tanh(vPeakUnclipped_mV / vSat_mV);
-        if (vNoiseT_mV > 0.) {
-            vPeak_mV += gRandom->Gaus(0., vNoiseT_mV);
-        }
+        const Double_t qPeakPC = (trigChargePC >= 0.0) ? trigChargePC : chargePC;
+        const Double_t vPeakUnclipped_mV = qPeakPC * cachedPeakPerNs_ * g_t;
+        const Double_t vNoiseDraw_mV = (vNoiseT_mV > 0.) ? gRandom->Gaus(0., vNoiseT_mV) : 0.0;
+        const Double_t vPeak_mV = vSat_mV * std::tanh(vPeakUnclipped_mV / std::max(1.0, vSat_mV)) + vNoiseDraw_mV;
 
         if (vPeak_mV < thrT1_mV) {
             return hit;
@@ -591,7 +622,7 @@ struct TOFPET
         }
         if (requireE || vetoOnE) {
             const Double_t vPeakEUnclipped_mV = vPeakUnclipped_mV * (g_e / std::max(1.0, g_t));
-            Double_t vPeakE_mV = vSat_mV * std::tanh(vPeakEUnclipped_mV / vSat_mV);
+            Double_t vPeakE_mV = vSat_mV * std::tanh(vPeakEUnclipped_mV / std::max(1.0, vSat_mV));
             if (vNoiseT_mV > 0.) {
                 vPeakE_mV += gRandom->Gaus(0., vNoiseT_mV);
             }
@@ -604,14 +635,14 @@ struct TOFPET
         }
 
         // Find T1 rising-edge crossing (timewalk) and T2 falling-edge (for FDCR check) via cached lookup tables
-        // Electronics noise on the leading edge shifts the crossing: same table, threshold moved by the noise
         Double_t thrT1Noisy_mV = thrT1_mV;
         if (vNoiseT_mV > 0.) {
             thrT1Noisy_mV += gRandom->Gaus(0., vNoiseT_mV);
         }
-        const Double_t tT1 = FindRisingCrossing(thrT1Noisy_mV / vPeak_mV);
+        const Double_t vPeakSafe_mV = std::max(thrT1_mV + 1e-3, vPeak_mV);
+        const Double_t tT1 = FindRisingCrossing(std::clamp(thrT1Noisy_mV / vPeakSafe_mV, 0.0, 0.999));
         if (requireT2 && t1DelayNs > 0.) {
-            const Double_t tT2Fall = FindFallingCrossing(thrT2_mV / vPeak_mV);
+            const Double_t tT2Fall = FindFallingCrossing(std::clamp(thrT2_mV / std::max(thrT2_mV + 1e-3, vPeakSafe_mV), 0.0, 0.999));
             if (tT1 + t1DelayNs > tT2Fall) {
                 return hit; // FDCR rejection when delayed T1 misses T2 falling edge
             }
@@ -620,8 +651,7 @@ struct TOFPET
         hit.accepted = kTRUE;
         hit.timewalkNs = tT1;
 
-        // 1. Timestamp -> t_coarse, t_fine
-        const Double_t clkPeriodNs = 1000.0 / clockFreqMHz; // 6.25 ns at 160 MHz
+        const Double_t clkPeriodNs = 1000.0 / clockFreqMHz;
         Double_t tMeasNs = arrivalTimeNs + tT1;
         const Double_t jitterNs = PhotonJitterNs(tT1, nDetected, photonSpreadNs);
         if (jitterNs > 0.) {
@@ -636,30 +666,201 @@ struct TOFPET
         const Double_t tfRaw = tdc_c + tdc_b * phi + tdc_a * phi * phi;
         hit.t_fine = static_cast<uint16_t>(std::clamp(std::llround(tfRaw), 0LL, 1023LL));
 
-        // 2. Charge -> v_coarse, v_fine (QDC mode, gated over qdcIntgCycles from tT1)
         hit.v_coarse = static_cast<uint16_t>(std::min<UInt_t>(1023U, qdcIntgCycles));
         const Double_t qdcLSB_pC = qdcBaseLSB_pC / std::max(1e-3, g_q);
         const Double_t gatedChargePC = chargePC * QDCGateFraction(tT1);
         Double_t qdcVal = gatedChargePC / qdcLSB_pC;
+        const Double_t xQDC = static_cast<Double_t>(hit.v_coarse) - EvalTDCFraction(hit.t_fine);
+        const Double_t qdcBase = EvalQDCBaseline(xQDC);
+        const Double_t qdcCeilRaw = (qdcNomRange_LSB > 0.0) ? qdcNomRange_LSB : std::max(1.0, qdc_d - qdcBase);
+        const Double_t qdcCeil = std::min(qdcMaxRange_LSB, std::max(1.0, qdcMaxScale * qdcCeilRaw));
+        if (qdcVal > 0.0) {
+            const Double_t rSat = qdcVal / qdcCeil;
+            qdcVal = qdcVal / std::pow(1.0 + std::pow(std::min(rSat, 100.0), 8.0), 0.125);
+        }
         if (qdcRMS_LSB > 0.) {
             qdcVal += gRandom->Gaus(0., qdcRMS_LSB);
         }
-        qdcVal = std::clamp(qdcVal, 0.0, qdcMaxRange_LSB);
+        const Double_t minQ = allowNegativeQDC ? -50.0 : 0.0;
+        qdcVal = std::clamp(qdcVal, minQ, qdcCeil);
         hit.calibratedQDC = qdcVal;
 
-        const Double_t xQDC = static_cast<Double_t>(hit.v_coarse) - EvalTDCFraction(hit.t_fine);
-        const Double_t vfRaw = EvalQDCBaseline(xQDC) + qdcVal;
+        const Double_t vfRaw = qdcBase + qdcVal;
         hit.v_fine = static_cast<uint16_t>(std::clamp(std::llround(vfRaw), 0LL, 1023LL));
         hit.calibratedTimeNs = (static_cast<Double_t>(hit.t_coarse) + EvalTDCFraction(hit.t_fine)) * clkPeriodNs;
         hit.timestampCalChi2 = tdc_chi2;
         hit.timestampCalDof = tdc_dof;
         hit.valueCalChi2 = qdc_chi2;
         hit.valueCalDof = qdc_dof;
-        if (qdcVal >= qdcMaxRange_LSB || vfRaw >= 1023.0) {
-            hit.valueSaturation = 1.0f;
+        const Float_t vSatFrac = (qdc_d > 0.) ? static_cast<Float_t>(vfRaw / qdc_d) : 0.0f;
+        if (vfRaw >= 1023.0) {
+            hit.valueSaturation = std::max(1.0f, vSatFrac);
         } else {
-            hit.valueSaturation = 0.0f;
+            hit.valueSaturation = vSatFrac;
         }
+        hit.maskedBySat = (maskSatLimit > 0. && hit.valueSaturation > maskSatLimit) ? kTRUE : kFALSE;
+        hit.calibratedQDC += qdcOffset;
+        return hit;
+    }
+
+    /**
+     * Time-domain multi-pulse TOFPET2 digitization:
+     * sums I_IN(t) = sum_k q_k * k(t - t_k) on a 0.5 ns grid, applies V_sat(400 mV)
+     * TIA saturation, evaluates T1/T2/FDCR/E trigger logic with deadTimeNs lockout,
+     * and integrates Q_IN over [t_Q_start, t_Q_start + intgWindowNs].
+     */
+    TOFPETRawHit DigitizeWaveform(const std::vector<std::pair<Double_t, Double_t>>& timeChargesPC,
+                                  uint8_t tofpetId = 0,
+                                  uint8_t channel = 0,
+                                  uint8_t tac = 0,
+                                  Int_t nDetectedPrompt = 0,
+                                  Double_t photonSpreadNs = 0.) const
+    {
+        TOFPETRawHit hit;
+        hit.tofpet_id = tofpetId;
+        hit.channel = channel;
+        hit.tac = tac;
+        if (masked || timeChargesPC.empty()) {
+            return hit;
+        }
+        if (timeChargesPC.size() == 1) {
+            return Digitize(timeChargesPC[0].first, timeChargesPC[0].second, tofpetId, channel, tac,
+                            nDetectedPrompt, photonSpreadNs);
+        }
+
+        UpdatePulseCache();
+        Double_t tMin = 1e30;
+        Double_t tMax = -1e30;
+        for (const auto& tc : timeChargesPC) {
+            if (tc.second > 0.) {
+                tMin = std::min(tMin, tc.first);
+                tMax = std::max(tMax, tc.first);
+            }
+        }
+        if (tMin > tMax) {
+            return hit;
+        }
+
+        const Double_t gateNs = QDCIntegrationWindowNs();
+        const Double_t winCap = (eventWindowNs > 0.) ? eventWindowNs : 400.0;
+        const Double_t tScanEnd = std::min(tMax + 150.0, tMin + winCap + 20.0);
+        const Double_t dt = 0.5;
+        const Int_t nBins = std::max(2, static_cast<Int_t>(std::ceil((tScanEnd - tMin) / dt)) + 1);
+
+        const Double_t noiseGlobal_mV = (vNoiseT_mV > 0.) ? gRandom->Gaus(0., vNoiseT_mV) : 0.0;
+        Double_t tT1 = -1.0;
+        Double_t tQStart = -1.0;
+        Bool_t t1Active = kFALSE;
+        Double_t tT1Rise = -1e9;
+        Bool_t accepted = kFALSE;
+
+        for (Int_t b = 0; b < nBins; ++b) {
+            const Double_t t = tMin + static_cast<Double_t>(b) * dt;
+            Double_t iIn_pCns = 0.0;
+            for (const auto& tc : timeChargesPC) {
+                const Double_t age = t - tc.first;
+                if (age > 0.0 && age < 600.0) {
+                    iIn_pCns += tc.second * ConvolvedKernel(age);
+                }
+            }
+            const Double_t vLinT_mV = iIn_pCns * g_t;
+            const Double_t vOutT_mV = vSat_mV * std::tanh(vLinT_mV / std::max(1.0, vSat_mV)) + noiseGlobal_mV;
+
+            const Bool_t doT1 = (vOutT_mV >= thrT1_mV);
+            const Bool_t doT2 = (!requireT2) || (vOutT_mV >= thrT2_mV);
+
+            if (doT1) {
+                if (!t1Active) {
+                    t1Active = kTRUE;
+                    tT1Rise = t;
+                }
+            } else {
+                t1Active = kFALSE;
+            }
+
+            const Bool_t fdcrOK = (!requireT2 || t1DelayNs <= 0.0) || (t1Active && (t - tT1Rise >= t1DelayNs));
+            if (doT2 && fdcrOK) {
+                Bool_t passE = kTRUE;
+                if (requireE || vetoOnE) {
+                    const Double_t vOutE_mV = vSat_mV * std::tanh((iIn_pCns * g_e) / std::max(1.0, vSat_mV));
+                    if (requireE && vOutE_mV < thrE_mV) passE = kFALSE;
+                    if (vetoOnE && vOutE_mV >= thrE_mV) passE = kFALSE;
+                }
+                if (passE) {
+                    tT1 = tT1Rise;
+                    tQStart = t;
+                    accepted = kTRUE;
+                    break;
+                }
+            }
+        }
+
+        if (!accepted) {
+            return hit;
+        }
+
+        hit.accepted = kTRUE;
+        hit.timewalkNs = std::max(0.0, tT1 - tMin);
+
+        const Double_t clkPeriodNs = 1000.0 / clockFreqMHz;
+        Double_t tMeasNs = tT1;
+        const Double_t jitterNs = PhotonJitterNs(hit.timewalkNs, nDetectedPrompt, photonSpreadNs);
+        if (jitterNs > 0.) {
+            tMeasNs += gRandom->Gaus(0., jitterNs);
+        }
+        if (tdcRMSNs > 0.) {
+            tMeasNs += gRandom->Gaus(0., tdcRMSNs);
+        }
+        const Double_t tClk = tMeasNs / clkPeriodNs;
+        hit.t_coarse = static_cast<int64_t>(std::floor(tClk));
+        const Double_t phi = tClk - static_cast<Double_t>(hit.t_coarse);
+        const Double_t tfRaw = tdc_c + tdc_b * phi + tdc_a * phi * phi;
+        hit.t_fine = static_cast<uint16_t>(std::clamp(std::llround(tfRaw), 0LL, 1023LL));
+
+        // Integrate Q_IN exact analytically over [tQStart, tQStart + gateNs]
+        const Double_t tQEnd = (gateNs > 0.) ? (tQStart + gateNs) : (tQStart + 400.0);
+        Double_t gatedChargePC = 0.0;
+        for (const auto& tc : timeChargesPC) {
+            if (tc.second > 0. && tc.first < tQEnd) {
+                const Double_t dtEnd = tQEnd - tc.first;
+                const Double_t dtStart = std::max(0.0, tQStart - tc.first);
+                gatedChargePC += tc.second * std::max(0.0, ConvolvedCDF(dtEnd) - ConvolvedCDF(dtStart));
+            }
+        }
+
+        hit.v_coarse = static_cast<uint16_t>(std::min<UInt_t>(1023U, qdcIntgCycles));
+        const Double_t qdcLSB_pC = qdcBaseLSB_pC / std::max(1e-3, g_q);
+        Double_t qdcVal = gatedChargePC / qdcLSB_pC;
+        const Double_t xQDC = static_cast<Double_t>(hit.v_coarse) - EvalTDCFraction(hit.t_fine);
+        const Double_t qdcBase = EvalQDCBaseline(xQDC);
+        const Double_t qdcCeilRaw = (qdcNomRange_LSB > 0.0) ? qdcNomRange_LSB : std::max(1.0, qdc_d - qdcBase);
+        const Double_t qdcCeil = std::min(qdcMaxRange_LSB, std::max(1.0, qdcMaxScale * qdcCeilRaw));
+        if (qdcVal > 0.0) {
+            const Double_t rSat = qdcVal / qdcCeil;
+            qdcVal = qdcVal / std::pow(1.0 + std::pow(std::min(rSat, 100.0), 8.0), 0.125);
+        }
+        if (qdcRMS_LSB > 0.) {
+            qdcVal += gRandom->Gaus(0., qdcRMS_LSB);
+        }
+        const Double_t minQ = allowNegativeQDC ? -50.0 : 0.0;
+        qdcVal = std::clamp(qdcVal, minQ, qdcCeil);
+        hit.calibratedQDC = qdcVal;
+
+        const Double_t vfRaw = qdcBase + qdcVal;
+        hit.v_fine = static_cast<uint16_t>(std::clamp(std::llround(vfRaw), 0LL, 1023LL));
+        hit.calibratedTimeNs = (static_cast<Double_t>(hit.t_coarse) + EvalTDCFraction(hit.t_fine)) * clkPeriodNs;
+        hit.timestampCalChi2 = tdc_chi2;
+        hit.timestampCalDof = tdc_dof;
+        hit.valueCalChi2 = qdc_chi2;
+        hit.valueCalDof = qdc_dof;
+        const Float_t vSatFrac = (qdc_d > 0.) ? static_cast<Float_t>(vfRaw / qdc_d) : 0.0f;
+        if (vfRaw >= 1023.0) {
+            hit.valueSaturation = std::max(1.0f, vSatFrac);
+        } else {
+            hit.valueSaturation = vSatFrac;
+        }
+        hit.maskedBySat = (maskSatLimit > 0. && hit.valueSaturation > maskSatLimit) ? kTRUE : kFALSE;
+        hit.calibratedQDC += qdcOffset;
         return hit;
     }
 };
@@ -694,6 +895,31 @@ class TOFPETConfigMap
             return s;
         };
 
+        std::unordered_map<uint64_t, std::tuple<Double_t, Double_t, Double_t>> feLsb;
+        std::ifstream fFe(runDir + "/fe.csv");
+        if (fFe.is_open()) {
+            std::string line;
+            std::getline(fFe, line);
+            while (std::getline(fFe, line)) {
+                if (line.empty()) continue;
+                std::stringstream ss(line);
+                std::vector<std::string> cols;
+                std::string tok;
+                while (std::getline(ss, tok, ',')) cols.push_back(stripQuotes(tok));
+                if (cols.size() < 5) continue;
+                try {
+                    const UInt_t bId = static_cast<UInt_t>(std::stoul(cols[0]));
+                    const UInt_t feId = static_cast<UInt_t>(std::stoul(cols[1]));
+                    const Double_t le = TOFPET::LsbDacToMv(std::stoi(cols[2]));
+                    const Double_t lt1 = TOFPET::LsbDacToMv(std::stoi(cols[3]));
+                    const Double_t lt2 = TOFPET::LsbDacToMv(std::stoi(cols[4]));
+                    feLsb[MakeKey(bId, feId, 0, 0)] = std::make_tuple(lt1, lt2, le);
+                } catch (...) {
+                    continue;
+                }
+            }
+        }
+
         std::ifstream fCh(runDir + "/channels.csv");
         if (fCh.is_open()) {
             std::string line;
@@ -710,6 +936,12 @@ class TOFPETConfigMap
                     const UInt_t feId = static_cast<UInt_t>(std::stoul(cols[1]));
                     const UInt_t ch = static_cast<UInt_t>(std::stoul(cols[2]));
                     TOFPET cfg;
+                    auto itLsb = feLsb.find(MakeKey(bId, feId, 0, 0));
+                    if (itLsb != feLsb.end()) {
+                        cfg.lsbThrT1_mV = std::get<0>(itLsb->second);
+                        cfg.lsbThrT2_mV = std::get<1>(itLsb->second);
+                        cfg.lsbThrE_mV  = std::get<2>(itLsb->second);
+                    }
                     if (cols[6] == "3_ns") cfg.t1DelayNs = 3.0;
                     else if (cols[6] == "6_ns") cfg.t1DelayNs = 6.0;
                     else if (cols[6] == "8_ns") cfg.t1DelayNs = 8.0;
@@ -719,7 +951,12 @@ class TOFPETConfigMap
                     std::replace(gqStr.begin(), gqStr.end(), '_', '.');
                     cfg.g_q = std::stod(gqStr);
                     cfg.g_t = std::stod(cols[9]);
-                    cfg.qdcIntgCycles = static_cast<UInt_t>(std::stoul(cols[13]));
+                    cfg.masked = (!cols[10].empty() && std::stoi(cols[10]) != 0);
+                    const UInt_t intgRawN = static_cast<UInt_t>(std::stoul(cols[13]));
+                    cfg.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(intgRawN);
+                    if (!cols[14].empty()) cfg.thrE_mV  = std::stod(cols[14]) * cfg.lsbThrE_mV;
+                    if (!cols[16].empty()) cfg.thrT1_mV = std::stod(cols[16]) * cfg.lsbThrT1_mV;
+                    if (!cols[18].empty()) cfg.thrT2_mV = std::stod(cols[18]) * cfg.lsbThrT2_mV;
                     cfg.requireT2 = (cols[23].find("t2") != std::string::npos);
                     chDefaults[MakeKey(bId, feId, ch, 0)] = cfg;
                 } catch (...) {

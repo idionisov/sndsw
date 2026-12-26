@@ -169,6 +169,15 @@ Int_t MuFilter::GetConfParIOr(const TString& name, Int_t fallback) const
 	return fallback;
 }
 
+TString MuFilter::GetConfParSOr(const TString& name, const TString& fallback) const
+{
+	auto it = conf_strings.find(name);
+	if (it != conf_strings.end()) {
+		return it->second;
+	}
+	return fallback;
+}
+
 const MuFilterBar& MuFilter::GetBar(Int_t detID) const
 {
 	auto it = fBars.find(detID);

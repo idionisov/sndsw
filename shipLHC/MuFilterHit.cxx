@@ -11,10 +11,12 @@
 #include "TGeoBBox.h"
 #include "SiPMqdcCalibrationConstants.h"
 #include <TRandom.h>
-#include <iomanip> 
+#include <iomanip>
+#include <sstream>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unordered_set>
 
 
 // -----   Default constructor   -------------------------------------------
@@ -45,7 +47,7 @@ MuFilterHit::MuFilterHit(Int_t detID,Int_t nP,Int_t nS)
 
 
 // -----   constructor from MuFilterPoint   ------------------------------------------
-MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
+MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Double_t planePromptPhotons)
   : SndlhcHit()
 {
      MuFilter* muFilterDet = dynamic_cast<MuFilter*>(gROOT->GetListOfGlobals()->FindObject("MuFilter"));
@@ -67,18 +69,100 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
      }
 
      for (unsigned int ch = 0; ch < 16; ++ch) {
-         signals[ch] = -1;
-         times[ch] = -1;
+         signals[ch] = -999;
+         times[ch] = -999;
      }
      LOG(DEBUG) << "detid " << detID << " size " << nSiPMs << " side " << nSides;
 
      fDetectorID = detID;
      const MuFilterBar& bar = muFilterDet->GetBar(detID);
-     const TOFPET& tofpet = muFilterDet->GetTOFPET(bar.subsystem);
-     const Double_t optScaleVeto  = muFilterDet->GetConfParOr("MuFilter/OpticalScaleVeto", 1.0f);
-     const Double_t optScaleUsGel = muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsGel", 1.0f);
-     const Double_t optScaleUsAir = muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsAir", 1.0f);
-     const Double_t optScaleDs    = muFilterDet->GetConfParOr("MuFilter/OpticalScaleDs", 1.0f);
+     TOFPET tofpet = muFilterDet->GetTOFPET(bar.subsystem);
+     const Int_t plane = (detID / 1000) % 10;
+     const std::string pStr = std::to_string(plane);
+     if (bar.subsystem == 1 && plane == 3) {
+         tofpet.g_q = muFilterDet->GetConfParOr("MuFilter/TOFPETUs4GainQ", 3.65f);
+     }
+     if (bar.subsystem == 0) {
+         tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1VtMv", tofpet.thrT1_mV);
+         tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2VtMv", tofpet.thrT2_mV);
+         tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleVt",
+                              muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs", tofpet.qdcMaxScale));
+         tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeVt", -1.0f);
+     } else if (bar.subsystem == 1) {
+         tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1UsMv", tofpet.thrT1_mV);
+         tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2UsMv", tofpet.thrT2_mV);
+         const Double_t usDefMax = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs", tofpet.qdcMaxScale);
+         const Double_t usDefNom = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs", -1.0f);
+         if (plane <= 1) {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs01", usDefMax);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs01", usDefNom);
+         } else if (plane == 2) {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs2", usDefMax);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs2", usDefNom);
+         } else if (plane == 3) {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs3", usDefMax);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs3", usDefNom);
+         } else {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleUs4", usDefMax);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeUs4", usDefNom);
+         }
+     } else if (bar.subsystem == 2) {
+         tofpet.thrT1_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT1DsMv", tofpet.thrT1_mV);
+         tofpet.thrT2_mV = muFilterDet->GetConfParOr("MuFilter/TOFPETThrT2DsMv", tofpet.thrT2_mV);
+         if (detID % 1000 > 59) {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleDsV", tofpet.qdcMaxScale);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeDsV", -1.0f);
+         } else {
+             tofpet.qdcMaxScale = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCMaxScaleDsH", tofpet.qdcMaxScale);
+             tofpet.qdcNomRange_LSB = muFilterDet->GetConfParOr("MuFilter/TOFPETQDCNomRangeDsH", -1.0f);
+         }
+     }
+     const Double_t cmAlpha = (bar.subsystem == 1) ? muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaUs", 0.0f)
+                            : ((bar.subsystem == 2) ? muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaDs", 0.0f) : 0.0f);
+     if (cmAlpha > 0.0 && planePromptPhotons > 0.0) {
+         tofpet.g_t = tofpet.g_t / (1.0 + cmAlpha * planePromptPhotons);
+     }
+
+     const Bool_t skipShortUs = (muFilterDet->GetConfParIOr("MuFilter/SkipShortUs", 0) != 0);
+     const Double_t sipmGainScale = muFilterDet->GetConfParOr("MuFilter/SiPMGainScale", 1.0f);
+     const Double_t optScaleVeto  = muFilterDet->GetConfParOr(("MuFilter/OpticalScaleVetoPl" + pStr).c_str(),
+                                    muFilterDet->GetConfParOr("MuFilter/OpticalScaleVeto", 1.0f));
+     const Double_t optScaleUsL   = muFilterDet->GetConfParOr(("MuFilter/OpticalScaleUsPl" + pStr + "Left").c_str(),
+                                    bar.hasGelLeft ? muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsGel", 1.0f)
+                                                   : muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsAir", 1.0f));
+     const Double_t optScaleUsR   = muFilterDet->GetConfParOr(("MuFilter/OpticalScaleUsPl" + pStr + "Right").c_str(),
+                                    bar.hasGelRight ? muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsGel", 1.0f)
+                                                    : muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsAir", 1.0f));
+     const Double_t optScaleUsSm  = muFilterDet->GetConfParOr("MuFilter/OpticalScaleUsSmall", optScaleUsL);
+     const Double_t optScaleDs    = (detID % 1000 > 59)
+                                  ? muFilterDet->GetConfParOr("MuFilter/OpticalScaleDsV", muFilterDet->GetConfParOr("MuFilter/OpticalScaleDs", 1.0f))
+                                  : muFilterDet->GetConfParOr(("MuFilter/OpticalScaleDsHPl" + pStr).c_str(),
+                                    muFilterDet->GetConfParOr("MuFilter/OpticalScaleDsH", muFilterDet->GetConfParOr("MuFilter/OpticalScaleDs", 1.0f)));
+
+     const Double_t qdcOffVeto  = muFilterDet->GetConfParOr(("MuFilter/QdcOffsetVt" + pStr).c_str(), 0.0f);
+     const Double_t qdcOffUsL   = muFilterDet->GetConfParOr(("MuFilter/QdcOffsetUsPl" + pStr + "Left").c_str(), 0.0f);
+     const Double_t qdcOffUsR   = muFilterDet->GetConfParOr(("MuFilter/QdcOffsetUsPl" + pStr + "Right").c_str(), 0.0f);
+     const Double_t qdcOffUsSm  = muFilterDet->GetConfParOr("MuFilter/QdcOffsetUsSmall", 0.0f);
+     const Double_t qdcOffDs    = (detID % 1000 > 59)
+                                ? muFilterDet->GetConfParOr("MuFilter/QdcOffsetDsV", 0.0f)
+                                : muFilterDet->GetConfParOr(("MuFilter/QdcOffsetDsHPl" + pStr).c_str(),
+                                  muFilterDet->GetConfParOr("MuFilter/QdcOffsetDsH", 0.0f));
+
+     std::unordered_set<int> maskedLocalChs;
+     const TString maskedSpec = muFilterDet->GetConfParSOr("MuFilter/MaskedChannels", "");
+     if (!maskedSpec.IsNull() && maskedSpec.Length() > 0) {
+         std::stringstream ss(maskedSpec.Data());
+         std::string tok;
+         while (std::getline(ss, tok, ',')) {
+             const size_t sep = tok.find(':');
+             if (sep == std::string::npos) continue;
+             try {
+                 if (std::stoi(tok.substr(0, sep)) == detID) {
+                     maskedLocalChs.insert(std::stoi(tok.substr(sep + 1)));
+                 }
+             } catch (...) {}
+         }
+     }
 
      const Double_t qdcGateNs = tofpet.QDCIntegrationWindowNs();
 
@@ -125,7 +209,7 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
              if (bar.thickness > 0.) {
                  pathCm = bar.thickness / cosTheta;
              }
-             visibleEnergyMeV = MuFilterBar::QuenchEnergyDeposit(edepMeV, edepMeV / pathCm);
+             visibleEnergyMeV = MuFilterBar::QuenchParticleDeposit(edepMeV, point->PdgCode(), pMag, pathCm);
          }
          const TVector3 hitPos(point->GetX(), point->GetY(), point->GetZ());
          const Double_t distToLeftCm = (leftEndPos - hitPos).Mag() / ShipUnit::cm;
@@ -151,71 +235,126 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints)
          }
      }
 
-     for (const auto& tp : timedPhotonsLeft) {
-         totalPhotonsLeft += tp.second * tofpet.QDCGateRelativeWeight(tp.first - earliestTimeLeftNs);
-     }
-     if (nSides > 1) {
-         for (const auto& tp : timedPhotonsRight) {
-             totalPhotonsRight += tp.second * tofpet.QDCGateRelativeWeight(tp.first - earliestTimeRightNs);
-         }
-     }
+     const Double_t evWindowNs = tofpet.eventWindowNs;
+     std::vector<std::vector<std::pair<Double_t, Double_t>>> leftChanPulses(nSiPMs);
+     std::vector<std::vector<std::pair<Double_t, Double_t>>> rightChanPulses(nSides > 1 ? nSiPMs : 0);
+     std::vector<Int_t> leftPromptCells(nSiPMs, 0);
+     std::vector<Int_t> rightPromptCells(nSides > 1 ? nSiPMs : 0, 0);
 
-     const std::vector<Double_t> photonsPerSiPMLeft = bar.ChannelIncidentPhotons(totalPhotonsLeft, kFALSE);
-     std::vector<Double_t> photonsPerSiPMRight;
-     if (nSides > 1) {
-         photonsPerSiPMRight = bar.ChannelIncidentPhotons(totalPhotonsRight, kTRUE);
-     }
-
-     // SiPM photon-to-avalanche response -> TOFPET2C ASIC digitization
-     for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
-         const SiPM& sipmLeft = bar.leftSiPMs[ch];
-         Double_t scaleLeft = 1.0;
-         if (bar.subsystem == 0) {
-             scaleLeft = optScaleVeto;
-         } else if (bar.subsystem == 1) {
-             if (sipmLeft.hasGel) {
-                 scaleLeft = optScaleUsGel;
-             } else {
-                 scaleLeft = optScaleUsAir;
+     if (earliestTimeLeftNs < 1e19) {
+         std::vector<std::pair<Double_t, Double_t>> groupedLeft;
+         for (const auto& tp : timedPhotonsLeft) {
+             if (evWindowNs > 0. && (tp.first - earliestTimeLeftNs) > evWindowNs + qdcGateNs) {
+                 continue;
              }
-         } else if (bar.subsystem == 2) {
-             scaleLeft = optScaleDs;
+             groupedLeft.push_back(tp);
          }
-         const SiPMResponse respLeft = sipmLeft.Detect(photonsPerSiPMLeft[ch] * scaleLeft, qdcGateNs);
-         const Double_t photonSpreadLeftNs = std::hypot(earliestSpreadLeftNs, sipmLeft.sptr);
-         const TOFPETRawHit rawLeft = tofpet.Digitize(earliestTimeLeftNs, respLeft.chargePC, 0, static_cast<uint8_t>(ch), 0,
-                                                      respLeft.nFiredCells, photonSpreadLeftNs);
-         if (rawLeft.accepted) {
+         std::sort(groupedLeft.begin(), groupedLeft.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+         std::vector<std::pair<Double_t, Double_t>> mergedLeft;
+         for (const auto& tp : groupedLeft) {
+             if (!mergedLeft.empty() && (tp.first - mergedLeft.back().first) <= 0.5) {
+                 mergedLeft.back().second += tp.second;
+             } else {
+                 mergedLeft.push_back(tp);
+             }
+         }
+         const Double_t t0Left = mergedLeft.front().first;
+         for (const auto& mp : mergedLeft) {
+             const std::vector<Double_t> phCh = bar.ChannelIncidentPhotons(mp.second, kFALSE);
+             for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
+                 const Bool_t isSm = (bar.subsystem == 1 && isShort(static_cast<Int_t>(ch)));
+                 if ((skipShortUs && isSm) || maskedLocalChs.count(static_cast<int>(ch))) {
+                     continue;
+                 }
+                 SiPM sipmLeft = bar.leftSiPMs[ch];
+                 sipmLeft.gainScale = sipmGainScale;
+                 Double_t scaleLeft = 1.0;
+                 if (bar.subsystem == 0) scaleLeft = optScaleVeto;
+                 else if (bar.subsystem == 1) scaleLeft = isSm ? optScaleUsSm : optScaleUsL;
+                 else if (bar.subsystem == 2) scaleLeft = optScaleDs;
+                 const SiPMResponse resp = sipmLeft.Detect(phCh[ch] * scaleLeft, qdcGateNs);
+                 if (resp.chargePC > 0.) {
+                     leftChanPulses[ch].emplace_back(mp.first, resp.chargePC);
+                     if (mp.first - t0Left < 12.0) leftPromptCells[ch] += resp.nFiredCells;
+                 }
+             }
+         }
+     }
+     if (nSides > 1 && earliestTimeRightNs < 1e19) {
+         std::vector<std::pair<Double_t, Double_t>> groupedRight;
+         for (const auto& tp : timedPhotonsRight) {
+             if (evWindowNs > 0. && (tp.first - earliestTimeRightNs) > evWindowNs + qdcGateNs) {
+                 continue;
+             }
+             groupedRight.push_back(tp);
+         }
+         std::sort(groupedRight.begin(), groupedRight.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+         std::vector<std::pair<Double_t, Double_t>> mergedRight;
+         for (const auto& tp : groupedRight) {
+             if (!mergedRight.empty() && (tp.first - mergedRight.back().first) <= 0.5) {
+                 mergedRight.back().second += tp.second;
+             } else {
+                 mergedRight.push_back(tp);
+             }
+         }
+         const Double_t t0Right = mergedRight.front().first;
+         for (const auto& mp : mergedRight) {
+             const std::vector<Double_t> phCh = bar.ChannelIncidentPhotons(mp.second, kTRUE);
+             for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
+                 const Bool_t isSm = (bar.subsystem == 1 && isShort(static_cast<Int_t>(ch)));
+                 if ((skipShortUs && isSm) || maskedLocalChs.count(static_cast<int>(ch + nSiPMs))) {
+                     continue;
+                 }
+                 SiPM sipmRight = bar.rightSiPMs[ch];
+                 sipmRight.gainScale = sipmGainScale;
+                 Double_t scaleRight = 1.0;
+                 if (bar.subsystem == 0) scaleRight = optScaleVeto;
+                 else if (bar.subsystem == 1) scaleRight = isSm ? optScaleUsSm : optScaleUsR;
+                 else if (bar.subsystem == 2) scaleRight = optScaleDs;
+                 const SiPMResponse resp = sipmRight.Detect(phCh[ch] * scaleRight, qdcGateNs);
+                 if (resp.chargePC > 0.) {
+                     rightChanPulses[ch].emplace_back(mp.first, resp.chargePC);
+                     if (mp.first - t0Right < 12.0) rightPromptCells[ch] += resp.nFiredCells;
+                 }
+             }
+         }
+     }
+
+     // SiPM photon-to-avalanche response -> TOFPET2C time-domain ASIC digitization
+     for (Int_t i = 0; i < 16; ++i) { fMasked[i] = kFALSE; }
+     for (unsigned int ch = 0; ch < nSiPMs; ++ch) {
+         const Bool_t isSm = (bar.subsystem == 1 && isShort(static_cast<Int_t>(ch)));
+         TOFPET tpLeft = tofpet;
+         if (bar.subsystem == 0) tpLeft.qdcOffset = qdcOffVeto;
+         else if (bar.subsystem == 1) tpLeft.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsL;
+         else if (bar.subsystem == 2) tpLeft.qdcOffset = qdcOffDs;
+         const Double_t photonSpreadLeftNs = std::hypot(earliestSpreadLeftNs, bar.leftSiPMs[ch].sptr);
+         const TOFPETRawHit rawLeft = tpLeft.DigitizeWaveform(
+             leftChanPulses[ch], 0, static_cast<uint8_t>(ch), 0, leftPromptCells[ch], photonSpreadLeftNs);
+         if (rawLeft.accepted && !rawLeft.maskedBySat) {
              signals[ch] = rawLeft.calibratedQDC;
              times[ch] = rawLeft.calibratedTimeNs;
+             fMasked[ch] = rawLeft.maskedBySat;
          }
 
          if (nSides > 1) {
-             const SiPM& sipmRight = bar.rightSiPMs[ch];
-             Double_t scaleRight = 1.0;
-             if (bar.subsystem == 0) {
-                 scaleRight = optScaleVeto;
-             } else if (bar.subsystem == 1) {
-                 if (sipmRight.hasGel) {
-                     scaleRight = optScaleUsGel;
-                 } else {
-                     scaleRight = optScaleUsAir;
-                 }
-             } else if (bar.subsystem == 2) {
-                 scaleRight = optScaleDs;
-             }
-             const SiPMResponse respRight = sipmRight.Detect(photonsPerSiPMRight[ch] * scaleRight, qdcGateNs);
-             const Double_t photonSpreadRightNs = std::hypot(earliestSpreadRightNs, sipmRight.sptr);
-             const TOFPETRawHit rawRight = tofpet.Digitize(earliestTimeRightNs, respRight.chargePC, 1, static_cast<uint8_t>(ch), 0,
-                                                          respRight.nFiredCells, photonSpreadRightNs);
-             if (rawRight.accepted) {
+             TOFPET tpRight = tofpet;
+             if (bar.subsystem == 0) tpRight.qdcOffset = qdcOffVeto;
+             else if (bar.subsystem == 1) tpRight.qdcOffset = isSm ? qdcOffUsSm : qdcOffUsR;
+             else if (bar.subsystem == 2) tpRight.qdcOffset = qdcOffDs;
+             const Double_t photonSpreadRightNs = std::hypot(earliestSpreadRightNs, bar.rightSiPMs[ch].sptr);
+             const TOFPETRawHit rawRight = tpRight.DigitizeWaveform(
+                 rightChanPulses[ch], 1, static_cast<uint8_t>(ch), 0, rightPromptCells[ch], photonSpreadRightNs);
+             if (rawRight.accepted && !rawRight.maskedBySat) {
                  signals[ch + nSiPMs] = rawRight.calibratedQDC;
                  times[ch + nSiPMs] = rawRight.calibratedTimeNs;
+                 fMasked[ch + nSiPMs] = rawRight.maskedBySat;
              }
          }
      }
      flag = true;
-     for (Int_t i = 0; i < 16; ++i) { fMasked[i] = kFALSE; }
      LOG(DEBUG) << "signal created";
 }
 

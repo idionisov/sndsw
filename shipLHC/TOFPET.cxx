@@ -25,20 +25,29 @@ TOFPET TOFPET::FromMuFilterConfig(const MuFilter& det, Int_t subsystem)
     } else {
         t.g_q = det.GetConfParOr("MuFilter/TOFPETDsGainQ", 2.50f);
     }
-    t.qdcIntgCycles = static_cast<UInt_t>(det.GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 26));
+    t.qdcIntgCycles = TOFPET::DecodeQdcIntgClocks(static_cast<UInt_t>(det.GetConfParIOr("MuFilter/TOFPETQDCIntgCycles", 25)));
     t.eventWindowNs = det.GetConfParOr("MuFilter/TOFPETEventWindowNs", 25.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
-    t.thrT1_mV      = det.GetConfParOr("MuFilter/TOFPETThrT1mV", 20.0f);
-    t.thrT2_mV      = det.GetConfParOr("MuFilter/TOFPETThrT2mV", 220.0f);
-    t.thrE_mV       = det.GetConfParOr("MuFilter/TOFPETThrEmV", 651.3f);
+    t.thrT1_mV      = det.GetConfParOr("MuFilter/TOFPETThrT1mV", 143.0f);
+    t.thrT2_mV      = det.GetConfParOr("MuFilter/TOFPETThrT2mV", 195.4f);
+    t.thrE_mV       = det.GetConfParOr("MuFilter/TOFPETThrEmV", 195.4f);
     t.requireE      = (det.GetConfParIOr("MuFilter/TOFPETRequireE", 0) != 0);
     t.vetoOnE       = (det.GetConfParIOr("MuFilter/TOFPETVetoOnE", 0) != 0);
     t.tauScintRiseNs  = det.GetConfParOr("MuFilter/TOFPETTauScintRiseNs", 0.9f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.tauScintDecayNs = det.GetConfParOr("MuFilter/TOFPETTauScintDecayNs", 2.1f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
-    t.tauRecNs        = det.GetConfParOr("MuFilter/TOFPETTauRecNs", 21.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+    t.tauRecNs        = det.GetConfParOr("MuFilter/TOFPETTauRecNs", 60.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.tauInNs         = det.GetConfParOr("MuFilter/TOFPETTauInNs", 52.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
+    t.deadTimeNs      = det.GetConfParOr("MuFilter/TOFPETDeadTimeNs", 100.0f * Float_t(ShipUnit::ns)) / ShipUnit::ns;
     t.lsbThrT1_mV   = det.GetConfParOr("MuFilter/TOFPETLsbThrT1mV", 4.468f);
     t.lsbThrT2_mV   = det.GetConfParOr("MuFilter/TOFPETLsbThrT2mV", 13.026f);
     t.lsbThrE_mV    = det.GetConfParOr("MuFilter/TOFPETLsbThrEmV", 13.026f);
+    t.vNoiseT_mV    = det.GetConfParOr("MuFilter/TOFPETVNoiseTmV", 1.2f);
+    t.vSat_mV       = det.GetConfParOr("MuFilter/TOFPETVSatMv", 400.0f);
+    t.qdcBaseLSB_pC = det.GetConfParOr("MuFilter/TOFPETQdcBaseLsbPC", 9.0f);
+    t.qdcRMS_LSB    = det.GetConfParOr("MuFilter/TOFPETQdcRmsLSB", 1.5f);
+    t.qdcMaxScale   = det.GetConfParOr("MuFilter/TOFPETQdcMaxScale", 1.0f);
+    t.qdcOffset     = det.GetConfParOr("MuFilter/TOFPETQdcOffset", 0.0f);
+    t.maskSatLimit  = det.GetConfParOr("MuFilter/TOFPETMaskSatLimit", 0.0f);
+    t.allowNegativeQDC = (det.GetConfParIOr("MuFilter/TOFPETAllowNegativeQDC", 1) != 0);
     return t;
 }
 

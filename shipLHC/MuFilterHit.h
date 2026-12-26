@@ -20,8 +20,8 @@ class MuFilterHit : public SndlhcHit
     MuFilterHit(const MuFilterHit& hit) = default;
     MuFilterHit& operator=(const MuFilterHit& hit) = default;
 
-    // Constructor from MuFilterPoint
-    MuFilterHit(Int_t detID,std::vector<MuFilterPoint*>);
+    // Constructor from MuFilterPoint (planePromptPhotons sets per-plane CM load when supplied)
+    MuFilterHit(Int_t detID, std::vector<MuFilterPoint*>, Double_t planePromptPhotons = 0.0);
 
  /** Destructor **/
     virtual ~MuFilterHit();

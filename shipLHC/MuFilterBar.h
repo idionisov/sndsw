@@ -78,6 +78,12 @@ class MuFilterBar
      */
     static Double_t QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm);
 
+    /**
+     * Particle-aware Birks quenching using PDG species, relativistic beta from momentum,
+     * and step path length [cm] so slow proton/ion/neutron recoils are properly quenched.
+     */
+    static Double_t QuenchParticleDeposit(Double_t edepMeV, Int_t pdgCode, Double_t pMagGeV, Double_t pathCm);
+
   private:
     LightTransportResult TransportExact(Double_t distCm, Bool_t isRightEnd) const;
     mutable std::vector<LightTransportResult> fLUTLeft;  // cached 1-MeV transport (left)

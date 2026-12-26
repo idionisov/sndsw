@@ -423,3 +423,54 @@ Double_t MuFilterBar::QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm)
     const Double_t yield = (1.0 - etaEH * std::exp(-dedx / dedx0)) / (1.0 + kB * dedx);
     return edepMeV * (yield / mipYield);
 }
+
+Double_t MuFilterBar::QuenchParticleDeposit(Double_t edepMeV, Int_t pdgCode, Double_t pMagGeV, Double_t pathCm)
+{
+    if (edepMeV <= 0.) {
+        return 0.;
+    }
+    // Neutrons (2112) do not directly ionize; any Geant4 energy loss on a neutral step
+    // represents below-cut nuclear recoil / non-ionizing kerma, heavily quenched in PVT.
+    if (pdgCode == 2112) {
+        return edepMeV * 0.05;
+    }
+
+    const Int_t apdg = std::abs(pdgCode);
+    Double_t massGeV = 0.938272;
+    Double_t absZ = 1.0;
+    if (apdg == 11) {
+        massGeV = 0.000511;
+        absZ = 1.0;
+    } else if (apdg == 13) {
+        massGeV = 0.105658;
+        absZ = 1.0;
+    } else if (apdg == 211) {
+        massGeV = 0.139570;
+        absZ = 1.0;
+    } else if (apdg == 321) {
+        massGeV = 0.493677;
+        absZ = 1.0;
+    } else if (apdg == 2212) {
+        massGeV = 0.938272;
+        absZ = 1.0;
+    } else if (apdg == 22) {
+        massGeV = 0.000511;
+        absZ = 1.0;
+    } else if (apdg > 1000000000) {
+        const Int_t z = (apdg / 10000) % 1000;
+        const Int_t a = (apdg / 10) % 1000;
+        absZ = std::max(1, z);
+        massGeV = 0.9315 * std::max(1, a);
+    }
+
+    const Double_t p = std::max(0.0, pMagGeV);
+    const Double_t beta = (massGeV > 0.0) ? (p / std::sqrt(p * p + massGeV * massGeV)) : 1.0;
+    Double_t dedxPhys = 2.0 * absZ * absZ / std::pow(std::max(beta, 0.015), 1.7);
+    dedxPhys = std::min(dedxPhys, absZ * absZ * 800.0);
+    if (apdg == 11 || apdg == 22) {
+        dedxPhys = std::max(dedxPhys, edepMeV / std::max(1e-3, pathCm));
+    }
+    constexpr Double_t kB_PVT = 0.0126; // EJ-200 / PVT Birks constant [cm/MeV]
+    constexpr Double_t mipNorm = 1.0 + kB_PVT * 2.0;
+    return edepMeV * (mipNorm / (1.0 + kB_PVT * dedxPhys));
+}

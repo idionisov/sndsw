@@ -36,6 +36,7 @@ struct SiPM
     Bool_t   hasGel = kTRUE;     // whether optical gel couples this SiPM to the scintillator
 
     Double_t vOver = 2.7;        // overvoltage [V]
+    Double_t gainScale = 1.0;    // multiplicative SiPM gain calibration factor
     Double_t gain = 0.;          // SiPM gain G(V_over)
     Double_t pCt = 0.;           // probability P_ct(V_over) of at least one crosstalk avalanche
     Double_t pde = 0.;           // photon detection efficiency PDE(V_over)
@@ -190,7 +191,7 @@ struct SiPM
                 nEff = totalMeanPE;
             }
             resp.nEffectivePE = std::max(0., nEff);
-            resp.chargeElectrons = resp.nEffectivePE * gain;
+            resp.chargeElectrons = resp.nEffectivePE * gain * gainScale;
             resp.chargePC = resp.chargeElectrons * 1.602176634e-7;
         }
         return resp;

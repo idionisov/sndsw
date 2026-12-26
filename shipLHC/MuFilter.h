@@ -52,6 +52,7 @@ class MuFilter : public FairDetector
 		TString  GetConfParS(TString name){return conf_strings[name];}
 		Float_t  GetConfParOr(const TString& name, Float_t fallback) const;
 		Int_t    GetConfParIOr(const TString& name, Int_t fallback) const;
+		TString  GetConfParSOr(const TString& name, const TString& fallback = "") const;
 		const MuFilterBar& GetBar(Int_t detID) const;
 		const TOFPET& GetTOFPET(Int_t subsystem) const {
 			auto it = fTOFPETs.find(subsystem);
