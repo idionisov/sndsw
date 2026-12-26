@@ -1,6 +1,7 @@
 import ROOT as r
 import shipunit as u
 from ShipGeoConfig import AttrDict, ConfigRegistry
+from mufi_digi_v5_presets import apply_mufi_digi_v5
 
 if "tb_2023_mc" in globals():
     tb_2023_mc = True
@@ -287,15 +288,15 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.AirRefractiveIndex = 1.00
         c.MuFilter.VetoHasGelLeft = 1
         c.MuFilter.VetoHasGelRight = 1
-        c.MuFilter.Upstream0HasGelLeft = 1
+        c.MuFilter.Upstream0HasGelLeft = 0
         c.MuFilter.Upstream0HasGelRight = 0
-        c.MuFilter.Upstream1HasGelLeft = 1
+        c.MuFilter.Upstream1HasGelLeft = 0
         c.MuFilter.Upstream1HasGelRight = 0
         c.MuFilter.Upstream2HasGelLeft = 0
-        c.MuFilter.Upstream2HasGelRight = 1
+        c.MuFilter.Upstream2HasGelRight = 0
         c.MuFilter.Upstream3HasGelLeft = 0
-        c.MuFilter.Upstream3HasGelRight = 1
-        c.MuFilter.Upstream4HasGelLeft = 1
+        c.MuFilter.Upstream3HasGelRight = 0
+        c.MuFilter.Upstream4HasGelLeft = 0
         c.MuFilter.Upstream4HasGelRight = 0
         c.MuFilter.DownstreamHasGelLeft = 0
         c.MuFilter.DownstreamHasGelRight = 0
@@ -305,25 +306,12 @@ with ConfigRegistry.register_config("basic") as c:
         c.Scifi.TOFPETGainE = 300.0
         c.Scifi.TOFPETGainQ = 2.50
         c.Scifi.TOFPETLsbThrT1mV = 4.468
-        c.Scifi.TOFPETLsbThrT2mV = 13.026
+        c.Scifi.TOFPETLsbThrT2mV = 7.502
         c.Scifi.TOFPETLsbThrEmV = 13.026
         c.Scifi.TOFPETThrT1mV = 30.0 * 4.468
-        c.Scifi.TOFPETThrT2mV = 15.0 * 13.026
+        c.Scifi.TOFPETThrT2mV = 10.0 * 7.502
         c.Scifi.OpticalScale = 1.0
-        c.MuFilter.TOFPETEventWindowNs = 100.0 * u.ns
-        c.MuFilter.TOFPETGainT = 3000.0
-        c.MuFilter.TOFPETGainE = 300.0
-        c.MuFilter.TOFPETVetoGainQ = 2.50
-        c.MuFilter.TOFPETUsGainQ = 2.50
-        c.MuFilter.TOFPETDsGainQ = 2.50
-        c.MuFilter.TOFPETLsbThrT1mV = 4.468
-        c.MuFilter.TOFPETLsbThrT2mV = 13.026
-        c.MuFilter.TOFPETLsbThrEmV = 13.026
-        c.MuFilter.TOFPETThrT1mV = 30.0 * 4.468
-        c.MuFilter.TOFPETThrT2mV = 15.0 * 13.026
-        c.MuFilter.OpticalScaleUsGel = 1.0
-        c.MuFilter.OpticalScaleUsAir = 1.0
-        c.MuFilter.OpticalScaleDs = 1.0
+        apply_mufi_digi_v5(c, "tb23")
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 

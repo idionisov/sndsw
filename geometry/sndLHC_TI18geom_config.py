@@ -1,6 +1,7 @@
 import ROOT as r
 import shipunit as u
 from ShipGeoConfig import AttrDict, ConfigRegistry
+from mufi_digi_v5_presets import apply_mufi_digi_v5
 
 if "nuTargetPassive" not in globals():
     nuTargetPassive = True
@@ -426,6 +427,7 @@ with ConfigRegistry.register_config("basic") as c:
         c.MuFilter.TOFPETLsbThrT1mV = 4.468
         c.MuFilter.TOFPETLsbThrT2mV = 13.026
         c.MuFilter.TOFPETLsbThrEmV = 13.026
+        apply_mufi_digi_v5(c, "ti18")
 
         c.Floor = AttrDict(z=48000.*u.cm) # to place tunnel in SND_@LHC coordinate system
         c.Floor.DX = 1.0*u.cm 
