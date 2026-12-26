@@ -164,18 +164,29 @@ Double_t Scifi::GetStepVisibleEnergyLoss()
             LOG(FATAL) << "Scifi: G4EmSaturation could not be activated";
     }
     const G4Step* step = TG4StepManager::Instance()->GetStep();
+    const G4Track* track = step->GetTrack();
+    const G4ParticleDefinition* pDef = track->GetParticleDefinition();
+    const G4double totalDeposit = step->GetTotalEnergyDeposit();
+    if (totalDeposit <= 0.) {
+        return 0.;
+    }
+    if (pDef->GetPDGCharge() == 0.) {
+        const Int_t pdgCode = pDef->GetPDGEncoding();
+        if (pdgCode != 22 && pdgCode != 111) {
+            return (0.05 * totalDeposit) / CLHEP::GeV * ShipUnit::GeV;
+        }
+        return totalDeposit / CLHEP::GeV * ShipUnit::GeV;
+    }
     const G4EmSaturation* saturation = G4LossTableManager::Instance()->EmSaturation();
     const G4double birksVisible = saturation->VisibleEnergyDepositionAtAStep(step);
     G4double visible = birksVisible;
 
-    const G4Track* track = step->GetTrack();
-    const G4double totalDeposit = step->GetTotalEnergyDeposit();
     const G4double ionisingDeposit =
         totalDeposit - std::clamp(step->GetNonIonizingEnergyDeposit(), 0., totalDeposit);
     const G4double stepLength = step->GetStepLength();
-    if (track->GetParticleDefinition()->GetPDGCharge() != 0. && ionisingDeposit > 0. && stepLength > 0.) {
+    if (ionisingDeposit > 0. && stepLength > 0.) {
         const G4double ionisingBirksVisible = saturation->VisibleEnergyDeposition(
-            track->GetParticleDefinition(), track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
+            pDef, track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
         const Double_t dEdxMeVcm = (ionisingDeposit / CLHEP::MeV) / (stepLength / CLHEP::cm);
         visible += ionisingDeposit * GetSCSF78QuenchingFactor(dEdxMeVcm) - ionisingBirksVisible;
     }

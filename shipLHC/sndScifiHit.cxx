@@ -74,7 +74,7 @@ sndScifiHit::sndScifiHit (int SiPMChan, std::vector<ScifiPoint*> V, std::vector<
             if (fiber.rCore > 0.) {
                 pathCm = (2.0 * fiber.rCore) / cosTheta;
             }
-            visibleEnergyMeV = ScifiFiber::QuenchEnergyDeposit(rawEdepMeV * W[i], rawEdepMeV / pathCm);
+            visibleEnergyMeV = ScifiFiber::QuenchEnergyDeposit(rawEdepMeV * W[i], rawEdepMeV / pathCm, V[i]->PdgCode());
         }
 
 	// Find distances from MCPoint centre to ends of fibre

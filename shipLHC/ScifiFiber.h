@@ -60,7 +60,7 @@ class ScifiFiber
      * Effective SCSF-78 quenching (Poeschl et al. 2021 Table 2 spline) for unquenched
      * MC points (ScifiPoint::HasVisibleEnergyLoss() is false).
      */
-    static Double_t QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm);
+    static Double_t QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm, Int_t pdgCode = 0);
 
   private:
     ScifiTransportResult TransportExact(Double_t distCm) const;

@@ -207,10 +207,13 @@ Double_t ScifiFiber::SampleScintTime() const
     }
 }
 
-Double_t ScifiFiber::QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm)
+Double_t ScifiFiber::QuenchEnergyDeposit(Double_t edepMeV, Double_t dEdxMeVCm, Int_t pdgCode)
 {
     if (edepMeV <= 0.) {
         return 0.;
+    }
+    if (pdgCode == 2112) {
+        return edepMeV * 0.05;
     }
     static constexpr Int_t nKnots = 11;
     static constexpr Double_t kX[nKnots] = {0., 5., 10., 15., 20., 30., 50., 75., 100., 250., 500.};

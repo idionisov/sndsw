@@ -200,21 +200,35 @@ Double_t MuFilter::GetStepVisibleEnergyLoss()
 	}
 	// all in Geant4 units here
 	const G4Step* step = TG4StepManager::Instance()->GetStep();
+	const G4Track* track = step->GetTrack();
+	const G4ParticleDefinition* pDef = track->GetParticleDefinition();
+	const G4double totalDeposit = step->GetTotalEnergyDeposit();
+	if (totalDeposit <= 0.) {
+		return 0.;
+	}
+	if (pDef->GetPDGCharge() == 0.) {
+		const Int_t pdgCode = pDef->GetPDGEncoding();
+		// Neutral hadrons (e.g. neutron pdg 2112): Geant4 G4EmSaturation leaves below-cut kerma
+		// unquenched; dividing by fMipLightYield (~0.137) would otherwise amplify it ~7.3x.
+		// Match MuFilterBar::QuenchParticleDeposit's 0.05 recoil-kerma factor in MIP units.
+		if (pdgCode != 22 && pdgCode != 111) {
+			return (0.05 * totalDeposit) / CLHEP::GeV * ShipUnit::GeV;
+		}
+		// Neutral EM local deposits (sub-cut gamma/pi0 EM): MIP-equivalent unit scale, unamplified.
+		return totalDeposit / CLHEP::GeV * ShipUnit::GeV;
+	}
 	const G4EmSaturation* saturation = G4LossTableManager::Instance()->EmSaturation();
-	// Birks as Geant4 does it: the ionising part at the step's dE/dx, NIEL (and the deposits of neutral
-	// particles) as recoil nuclei
+	// Birks as Geant4 does it: the ionising part at the step's dE/dx, NIEL as recoil nuclei
 	const G4double birksVisible = saturation->VisibleEnergyDepositionAtAStep(step);
 	G4double visible = birksVisible;
 	// Onsager for the ionising part of charged particles; the dE/dx of recoil nuclei is far above (dE/dx)_0,
 	// where the Onsager factor is 1
-	const G4Track* track = step->GetTrack();
-	const G4double totalDeposit = step->GetTotalEnergyDeposit();
 	const G4double ionisingDeposit =
 	   totalDeposit - std::clamp(step->GetNonIonizingEnergyDeposit(), 0., totalDeposit);
 	const G4double stepLength = step->GetStepLength();
-	if (track->GetParticleDefinition()->GetPDGCharge() != 0. && ionisingDeposit > 0. && stepLength > 0.) {
+	if (ionisingDeposit > 0. && stepLength > 0.) {
 		const G4double ionisingBirksVisible = saturation->VisibleEnergyDeposition(
-		   track->GetParticleDefinition(), track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
+		   pDef, track->GetMaterialCutsCouple(), stepLength, ionisingDeposit, 0.);
 		const Double_t dEdx = (ionisingDeposit / CLHEP::GeV) / (stepLength / CLHEP::cm) * ShipUnit::GeV / ShipUnit::cm;
 		visible += ionisingBirksVisible * (GetOnsagerFactor(dEdx) - 1.);
 	}
