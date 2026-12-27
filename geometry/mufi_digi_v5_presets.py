@@ -62,7 +62,7 @@ def _build_v5_conf_dict(profile):
         "TOFPETQdcBaseLsbPC": 9.0,
         "TOFPETMaskSatLimit": 0.95,
         "TOFPETAllowNegativeQDC": 1,
-        "SiPMVOverSpread": 0.0,
+        "SiPMVOverSpread": 0.18,
         "UseParticleQuenching": 1,
     }
 
@@ -157,6 +157,17 @@ def _build_v5_conf_dict(profile):
 
     dead = payload.get("dead_non_sm_channels", [])
     pars["MaskedChannels"] = ",".join(f"{int(d)}:{int(ch)}" for d, ch in dead)
+
+    use_perch = os.environ.get("SNDSW_MUFI_PERCH", "1").strip() != "0"
+    perch_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"mufi_digi_perch_{profile}_v5.json")
+    if use_perch and os.path.exists(perch_path):
+        with open(perch_path) as pf:
+            rch = json.load(pf).get("r_ch", {})
+        pars["OpticalScaleChMap"] = ",".join(f"{k}={float(v):.5f}" for k, v in sorted(rch.items()))
+        # Zero parametric spread when explicit per-channel PMU scales are active to avoid double-counting dispersion
+        pars["SiPMVOverSpread"] = 0.0
+    else:
+        pars["OpticalScaleChMap"] = ""
     return pars
 
 

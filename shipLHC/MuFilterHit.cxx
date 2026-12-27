@@ -16,6 +16,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 
@@ -192,6 +194,36 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
          }
      }
 
+     // Parse per-channel relative optical scales "detID:hwCh=scale,..." once and cache by spec string
+     static std::string cachedChScaleSpec;
+     static std::unordered_map<Long64_t, Double_t> chScaleMap;
+     const TString chScaleTStr = muFilterDet->GetConfParSOr("MuFilter/OpticalScaleChMap", "");
+     const std::string curChScaleSpec = (!chScaleTStr.IsNull() && chScaleTStr.Length() > 0) ? chScaleTStr.Data() : "";
+     if (curChScaleSpec != cachedChScaleSpec) {
+         chScaleMap.clear();
+         cachedChScaleSpec = curChScaleSpec;
+         if (!curChScaleSpec.empty()) {
+             std::stringstream ss(curChScaleSpec);
+             std::string tok;
+             while (std::getline(ss, tok, ',')) {
+                 const size_t colon = tok.find(':');
+                 const size_t eq = tok.find('=');
+                 if (colon == std::string::npos || eq == std::string::npos || eq <= colon + 1) continue;
+                 try {
+                     const Int_t d = std::stoi(tok.substr(0, colon));
+                     const Int_t c = std::stoi(tok.substr(colon + 1, eq - colon - 1));
+                     const Double_t val = std::stod(tok.substr(eq + 1));
+                     chScaleMap[static_cast<Long64_t>(d) * 100LL + static_cast<Long64_t>(c)] = val;
+                 } catch (...) {}
+             }
+         }
+     }
+     auto lookupChScale = [&](Int_t hwCh) -> Double_t {
+         if (chScaleMap.empty()) return 1.0;
+         const auto it = chScaleMap.find(static_cast<Long64_t>(detID) * 100LL + static_cast<Long64_t>(hwCh));
+         return (it != chScaleMap.end()) ? it->second : 1.0;
+     };
+
      const Double_t qdcGateNs = tofpet.QDCIntegrationWindowNs();
 
      Double_t totalPhotonsLeft = 0.;
@@ -289,6 +321,7 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
                  if (bar.subsystem == 0) scaleLeft = optScaleVeto;
                  else if (bar.subsystem == 1) scaleLeft = isSm ? optScaleUsSm : optScaleUsL;
                  else if (bar.subsystem == 2) scaleLeft = optScaleDs;
+                 scaleLeft *= lookupChScale(static_cast<Int_t>(ch));
                  const SiPMResponse resp = sipmLeft.Detect(phCh[ch] * scaleLeft, qdcGateNs);
                  if (resp.chargePC > 0.) {
                      leftChanPulses[ch].emplace_back(mp.first, resp.chargePC);
@@ -329,6 +362,7 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
                  if (bar.subsystem == 0) scaleRight = optScaleVeto;
                  else if (bar.subsystem == 1) scaleRight = isSm ? optScaleUsSm : optScaleUsR;
                  else if (bar.subsystem == 2) scaleRight = optScaleDs;
+                 scaleRight *= lookupChScale(static_cast<Int_t>(ch + nSiPMs));
                  const SiPMResponse resp = sipmRight.Detect(phCh[ch] * scaleRight, qdcGateNs);
                  if (resp.chargePC > 0.) {
                      rightChanPulses[ch].emplace_back(mp.first, resp.chargePC);

@@ -147,7 +147,25 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
     const Double_t vOverSmall   = det.GetConfParOr("MuFilter/SiPMVOverSmall", 5.0f); // S14160-3010PS, nominal placeholder (small SiPMs are not used)
     const Double_t vOverSpread  = det.GetConfParOr("MuFilter/SiPMVOverSpread", 0.05f); // ~0.1 V typ. p-p
 
-    auto populateSiPMs = [&](std::vector<SiPM>& vec, Bool_t hasGel, Double_t nCoupling) {
+    // Deterministic per-channel Gaussian N(0, 1) keyed on (detID, side, ch) so global gRandom stays untouched
+    auto detGaus = [](Int_t detIdVal, Int_t sideVal, Int_t chVal) -> Double_t {
+        ULong64_t z = (static_cast<ULong64_t>(static_cast<UInt_t>(detIdVal)) << 16)
+                    ^ (static_cast<ULong64_t>(sideVal & 0xFF) << 8)
+                    ^ static_cast<ULong64_t>(chVal & 0xFF);
+        auto nextU = [&z]() -> Double_t {
+            z += 0x9E3779B97F4A7C15ULL;
+            ULong64_t x = z;
+            x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+            x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+            x = x ^ (x >> 31);
+            return std::max(1e-12, static_cast<Double_t>(x >> 11) * (1.0 / 9007199254740992.0));
+        };
+        const Double_t u1 = nextU();
+        const Double_t u2 = nextU();
+        return std::sqrt(-2.0 * std::log(u1)) * std::cos(6.28318530717958647692 * u2);
+    };
+
+    auto populateSiPMs = [&](std::vector<SiPM>& vec, Int_t sideIdx, Bool_t hasGel, Double_t nCoupling) {
         vec.clear();
         vec.reserve(std::max(0, bar.nSiPMs));
         for (Int_t j = 0; j < bar.nSiPMs; ++j) {
@@ -169,16 +187,16 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
             s.nCoupling = nCoupling;
             Double_t vCh = isSmall ? vOverSmall : vOverNominal;
             if (vOverSpread > 0.) {
-                vCh += gRandom->Gaus(0., vOverSpread);
+                vCh += vOverSpread * detGaus(detID, sideIdx, j);
             }
             s.SetVOver(std::max(0.5, vCh));
             vec.push_back(s);
         }
     };
 
-    populateSiPMs(bar.leftSiPMs, bar.hasGelLeft, bar.nEndLeft);
+    populateSiPMs(bar.leftSiPMs, 0, bar.hasGelLeft, bar.nEndLeft);
     if (bar.nSides > 1)
-        populateSiPMs(bar.rightSiPMs, bar.hasGelRight, bar.nEndRight);
+        populateSiPMs(bar.rightSiPMs, 1, bar.hasGelRight, bar.nEndRight);
 
     return bar;
 }
