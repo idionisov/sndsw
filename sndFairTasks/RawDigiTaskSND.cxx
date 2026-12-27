@@ -362,17 +362,14 @@ void RawDigiTaskSND::Exec(Option_t* /*opt*/)
             phL.reserve(kv.second.size());
             if (bar.nSides > 1) phR.reserve(kv.second.size());
 
+            const Bool_t useParticleQuenching = (fMuFilter->GetConfParIOr("MuFilter/UseParticleQuenching", 1) != 0);
             for (MuFilterPoint* pt : kv.second) {
-                Double_t eVis = 0.;
-                if (pt->HasVisibleEnergyLoss()) {
-                    eVis = pt->GetVisibleEnergyLoss() / ShipUnit::MeV;
-                } else {
-                    const Double_t eRaw = pt->GetEnergyLoss() / ShipUnit::MeV;
-                    const Double_t pMag = std::sqrt(pt->GetPx() * pt->GetPx() + pt->GetPy() * pt->GetPy() + pt->GetPz() * pt->GetPz());
-                    const Double_t ct = (pMag > 0.) ? std::max(0.1, std::abs(pt->GetPz()) / pMag) : 1.0;
-                    const Double_t path = (bar.thickness > 0.) ? bar.thickness / ct : 1.0 / ct;
-                    eVis = MuFilterBar::QuenchEnergyDeposit(eRaw, eRaw / path);
-                }
+                const Double_t eVis = MuFilterBar::ResolveVisibleEnergyMeV(
+                    pt->GetEnergyLoss() / ShipUnit::MeV,
+                    pt->GetVisibleEnergyLoss() / ShipUnit::MeV,
+                    pt->HasVisibleEnergyLoss(),
+                    pt->PdgCode(), pt->GetPx(), pt->GetPy(), pt->GetPz(),
+                    bar.thickness, useParticleQuenching);
                 TVector3 imp(pt->GetX(), pt->GetY(), pt->GetZ());
                 const Double_t dL = (posL - imp).Mag() / ShipUnit::cm;
                 const Double_t dR = (posR - imp).Mag() / ShipUnit::cm;

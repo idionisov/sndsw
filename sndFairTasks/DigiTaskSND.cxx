@@ -741,6 +741,7 @@ void DigiTaskSND::digitizeMuFilter()
     if (muFilterDet && t0EvNs < 1e29) {
         const Double_t alphaUs = muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaUs", 0.0f);
         const Double_t alphaDs = muFilterDet->GetConfParOr("MuFilter/TOFPETCmLoadAlphaDs", 0.0f);
+        const Bool_t useParticleQuenching = (muFilterDet->GetConfParIOr("MuFilter/UseParticleQuenching", 1) != 0);
         if (alphaUs > 0.0 || alphaDs > 0.0) {
             const Double_t vGel = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedGel", 13.75f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
             const Double_t vAir = muFilterDet->GetConfParOr("MuFilter/EffPropSpeedAir", 14.60f * Float_t(ShipUnit::cm / ShipUnit::ns)) / (ShipUnit::cm / ShipUnit::ns);
@@ -757,15 +758,12 @@ void DigiTaskSND::digitizeMuFilter()
                 const Double_t spdR = bar.hasGelRight ? vGel : vAir;
                 Double_t promptSum = 0.0;
                 for (const MuFilterPoint* pt : kv.second) {
-                    Double_t visMeV = 0.0;
-                    if (pt->HasVisibleEnergyLoss()) {
-                        visMeV = pt->GetVisibleEnergyLoss() / ShipUnit::MeV;
-                    } else {
-                        const Double_t pMag = std::sqrt(pt->GetPx()*pt->GetPx() + pt->GetPy()*pt->GetPy() + pt->GetPz()*pt->GetPz());
-                        const Double_t cosTh = (pMag > 0.) ? std::max(0.1, std::abs(pt->GetPz()) / pMag) : 1.0;
-                        const Double_t pathCm = (bar.thickness > 0.) ? (bar.thickness / cosTh) : 1.0;
-                        visMeV = MuFilterBar::QuenchParticleDeposit(pt->GetEnergyLoss() / ShipUnit::MeV, pt->PdgCode(), pMag, pathCm);
-                    }
+                    const Double_t visMeV = MuFilterBar::ResolveVisibleEnergyMeV(
+                        pt->GetEnergyLoss() / ShipUnit::MeV,
+                        pt->GetVisibleEnergyLoss() / ShipUnit::MeV,
+                        pt->HasVisibleEnergyLoss(),
+                        pt->PdgCode(), pt->GetPx(), pt->GetPy(), pt->GetPz(),
+                        bar.thickness, useParticleQuenching);
                     const TVector3 pos(pt->GetX(), pt->GetY(), pt->GetZ());
                     const Double_t dL = (leftEnd - pos).Mag() / ShipUnit::cm;
                     const Double_t dR = (rightEnd - pos).Mag() / ShipUnit::cm;

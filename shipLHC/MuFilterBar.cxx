@@ -474,3 +474,19 @@ Double_t MuFilterBar::QuenchParticleDeposit(Double_t edepMeV, Int_t pdgCode, Dou
     constexpr Double_t mipNorm = 1.0 + kB_PVT * 2.0;
     return edepMeV * (mipNorm / (1.0 + kB_PVT * dedxPhys));
 }
+
+Double_t MuFilterBar::ResolveVisibleEnergyMeV(Double_t edepMeV, Double_t g4VisibleMeV, Bool_t hasG4Visible,
+                                              Int_t pdgCode, Double_t px, Double_t py, Double_t pz,
+                                              Double_t barThicknessCm, Bool_t useParticleQuenching)
+{
+    if (!useParticleQuenching && hasG4Visible) {
+        return g4VisibleMeV;
+    }
+    const Double_t pMag = std::sqrt(px * px + py * py + pz * pz);
+    Double_t cosTheta = 1.0;
+    if (pMag > 0.) {
+        cosTheta = std::max(0.1, std::abs(pz) / pMag);
+    }
+    const Double_t pathCm = (barThicknessCm > 0.) ? (barThicknessCm / cosTheta) : 1.0;
+    return QuenchParticleDeposit(edepMeV, pdgCode, pMag, pathCm);
+}

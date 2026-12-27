@@ -84,6 +84,14 @@ class MuFilterBar
      */
     static Double_t QuenchParticleDeposit(Double_t edepMeV, Int_t pdgCode, Double_t pMagGeV, Double_t pathCm);
 
+    /**
+     * Unified visible-energy resolver shared across MuFilterHit, DigiTaskSND, and RawDigiTaskSND.
+     * Defaults to QuenchParticleDeposit() so C++ matches v5 tuning at 1.0x and avoids legacy G4 kerma artifacts.
+     */
+    static Double_t ResolveVisibleEnergyMeV(Double_t edepMeV, Double_t g4VisibleMeV, Bool_t hasG4Visible,
+                                            Int_t pdgCode, Double_t px, Double_t py, Double_t pz,
+                                            Double_t barThicknessCm, Bool_t useParticleQuenching = kTRUE);
+
   private:
     LightTransportResult TransportExact(Double_t distCm, Bool_t isRightEnd) const;
     mutable std::vector<LightTransportResult> fLUTLeft;  // cached 1-MeV transport (left)

@@ -219,26 +219,14 @@ MuFilterHit::MuFilterHit(Int_t detID, std::vector<MuFilterPoint*> mcPoints, Doub
          effSpeedRightCmNs = effPropSpeedGelCmNs;
      }
 
+     const Bool_t useParticleQuenching = (muFilterDet->GetConfParIOr("MuFilter/UseParticleQuenching", 1) != 0);
      for (const MuFilterPoint* point : mcPoints) {
-         Double_t visibleEnergyMeV = 0.;
-         if (point->HasVisibleEnergyLoss()) {
-             visibleEnergyMeV = point->GetVisibleEnergyLoss() / ShipUnit::MeV;
-         } else {
-             const Double_t edepMeV = point->GetEnergyLoss() / ShipUnit::MeV;
-             const Double_t px = point->GetPx();
-             const Double_t py = point->GetPy();
-             const Double_t pz = point->GetPz();
-             const Double_t pMag = std::sqrt(px * px + py * py + pz * pz);
-             Double_t cosTheta = 1.0;
-             if (pMag > 0.) {
-                 cosTheta = std::max(0.1, std::abs(pz) / pMag);
-             }
-             Double_t pathCm = 1.0;
-             if (bar.thickness > 0.) {
-                 pathCm = bar.thickness / cosTheta;
-             }
-             visibleEnergyMeV = MuFilterBar::QuenchParticleDeposit(edepMeV, point->PdgCode(), pMag, pathCm);
-         }
+         const Double_t visibleEnergyMeV = MuFilterBar::ResolveVisibleEnergyMeV(
+             point->GetEnergyLoss() / ShipUnit::MeV,
+             point->GetVisibleEnergyLoss() / ShipUnit::MeV,
+             point->HasVisibleEnergyLoss(),
+             point->PdgCode(), point->GetPx(), point->GetPy(), point->GetPz(),
+             bar.thickness, useParticleQuenching);
          const TVector3 hitPos(point->GetX(), point->GetY(), point->GetZ());
          const Double_t distToLeftCm = (leftEndPos - hitPos).Mag() / ShipUnit::cm;
          const Double_t distToRightCm = (rightEndPos - hitPos).Mag() / ShipUnit::cm;

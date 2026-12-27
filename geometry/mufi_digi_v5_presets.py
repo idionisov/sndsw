@@ -63,6 +63,7 @@ def _build_v5_conf_dict(profile):
         "TOFPETMaskSatLimit": 0.95,
         "TOFPETAllowNegativeQDC": 1,
         "SiPMVOverSpread": 0.0,
+        "UseParticleQuenching": 1,
     }
 
     if profile == "tb23":
