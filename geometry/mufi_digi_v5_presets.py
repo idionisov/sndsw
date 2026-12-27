@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import shipunit as u
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -168,6 +169,27 @@ def _build_v5_conf_dict(profile):
         pars["SiPMVOverSpread"] = 0.0
     else:
         pars["OpticalScaleChMap"] = ""
+
+    daq_dir = os.environ.get("SNDSW_MUFI_DAQ_CONFIG", "").strip()
+    fill_anchor = os.environ.get("SNDSW_MUFI_FILL_ANCHOR", "").strip()
+    if daq_dir or fill_anchor:
+        _gdir = os.path.dirname(os.path.abspath(__file__))
+        if _gdir not in sys.path:
+            sys.path.insert(0, _gdir)
+        from mufi_daq_loader import anchor_fill_from_pmu, load_daq_config
+        if daq_dir:
+            daq_res = load_daq_config(daq_dir)
+            for dk, dv in daq_res.get("conf_overrides", {}).items():
+                pars[dk] = float(dv)
+        if fill_anchor:
+            if fill_anchor.endswith(".json") and os.path.exists(fill_anchor):
+                with open(fill_anchor) as af:
+                    mults = json.load(af).get("conf_multipliers", {})
+            else:
+                mults = anchor_fill_from_pmu(fill_anchor).get("conf_multipliers", {})
+            for mk, mv in mults.items():
+                if mk in pars:
+                    pars[mk] = float(pars[mk]) * float(mv)
     return pars
 
 
