@@ -1,14 +1,25 @@
 #include "G4ParticleTable.hh"
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
 
-void DecayConfigPythia8(){
-  // Decay heavy hadrons and taus with Pythia8
-
+namespace {
+const std::vector<int>& Py8ToSkip() {
   // Particles to skip. These are not in the default Geant4 table.
-  std::vector<int> to_skip = {413, 415, 423, 425, 433, 435, 440, 445, 513, 515,
+  static const std::vector<int> to_skip = {413, 415, 423, 425, 433, 435, 440, 445, 513, 515,
   523, 525, 533, 535, 543, 545, 551, 555, 4114, 4214, 4224, 4324, 4314, 4334,
   4414, 4424, 4434, 4312, 4322, 4412, 4422, 4432, 4444, 5114, 5214, 5224, 5312,
   5322, 5314, 5324, 5334, 5412, 5422, 5414, 5424, 5432, 5434, 5444, 5514, 5524,
   5534, 5544, 5142, 5242, 5342, 5442, 5512, 5522, 5532, 5542, 5554};
+  return to_skip;
+}
+}
+
+void DecayConfigPythia8(){
+  // Decay heavy hadrons and taus with Pythia8
+  const auto& to_skip = Py8ToSkip();
   
   // Get particle database
   TDatabasePDG *db= TDatabasePDG::Instance();
@@ -43,13 +54,22 @@ void DecayConfigPythia8(){
       p->Beauty(); // p->Beauty() doesn't work. Leave here for future compat.
 
     if (isCharm or isBeauty){
-      g4cmd += " ";
-
       // Skip particles Geant4 doesn't know about
       if (std::find(to_skip.begin(), to_skip.end(), abs(p->PdgCode())) != to_skip.end()){
 	continue;
       }
-      g4cmd += particleTable->FindParticle(p->PdgCode())->GetParticleName();
+      G4ParticleDefinition* g4p = particleTable->FindParticle(p->PdgCode());
+      if (!g4p) continue;
+      std::string g4name = g4p->GetParticleName();
+      // TG4ExtDecayerPhysics::ConstructProcess() matches fSelection with substring find():
+      // passing "omega_*" or "lambda_*" would also clear Geant4 decay tables of "omega"
+      // (223, IsShortLived() -> G4SampleResonance SIGSEGV) and "lambda" (3122).
+      // Those are switched off by exact PDG in DecayConfigPy8_PostInit() after run.Init().
+      if (g4name.find("omega") != std::string::npos || g4name.find("lambda") != std::string::npos) {
+	continue;
+      }
+      g4cmd += " ";
+      g4cmd += g4name;
     }
   }
   
@@ -67,10 +87,28 @@ void DecayConfigPythia8(){
   };
 
   for (int pdg : pdgs_to_decay_with_pythia8){
+    G4ParticleDefinition* g4p = particleTable->FindParticle(pdg);
     g4cmd += " ";
-    g4cmd += db->GetParticle(pdg)->GetName();
+    g4cmd += g4p ? std::string(g4p->GetParticleName()) : std::string(db->GetParticle(pdg)->GetName());
   }
   dynamic_cast<TGeant4*>(TVirtualMC::GetMC())->ProcessGeantCommand(g4cmd.c_str());
+}
+
+void DecayConfigPy8_PostInit(){
+  // Called after FairRunSim::Init() once Geant4 decay tables and TG4ExtDecayer are constructed,
+  // so exact-PDG SetDecayTable(0) cannot leak into "omega" (223) or "lambda" (3122).
+  G4ParticleTable* particleTable = G4ParticleTable::GetParticleTable();
+  const int exact_pdgs[] = {
+    4122, -4122, // lambda_c+, anti_lambda_c+
+    4332, -4332, // omega_c0, anti_omega_c0
+    5122, -5122, // lambda_b, anti_lambda_b
+    5332, -5332  // omega_b-, anti_omega_b-
+  };
+  for (int pdg : exact_pdgs) {
+    if (G4ParticleDefinition* g4p = particleTable->FindParticle(pdg)) {
+      g4p->SetDecayTable(0);
+    }
+  }
 }
 
 void DecayConfig() { DecayConfigPythia8(); }

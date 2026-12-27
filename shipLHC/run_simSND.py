@@ -314,6 +314,11 @@ else:            run.SetStoreTraj(ROOT.kFALSE)
 # -----Initialize simulation run------------------------------------
 run.Init()
 
+if simEngine in ("Genie", "PG", "muonDIS", "Ntuple"):
+  if not ROOT.gROOT.GetGlobalFunction("DecayConfigPy8_PostInit"):
+    ROOT.gROOT.LoadMacro(os.path.join(os.environ.get("VMCWORKDIR", ""), "gconfig", "DecayConfigPy8.C"))
+  ROOT.gROOT.ProcessLine("DecayConfigPy8_PostInit();")
+
 if simEngine == "PG":
   # set the runID for
   theHeader = run.GetMCEventHeader()
