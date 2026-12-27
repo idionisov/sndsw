@@ -80,6 +80,10 @@ def _build_v5_conf_dict(profile):
             pars[f"Upstream{pl}HasGelRight"] = 0
     else:
         pars.update({
+            "TOFPETGainT": float(p.get("gainT", 3000.0)),
+            "TOFPETEventWindowNs": float(p.get("eventWindowNs", 100.0)) * u.ns,
+            "TOFPETVetoRequireT2": int(p.get("vetoRequireT2", 0)),
+            "TOFPETVetoT1DelayNs": float(p.get("vetoT1DelayNs", 0.0)) * u.ns,
             "TOFPETThrT1mV": 134.04,
             "TOFPETThrT2mV": 195.39,
             "TOFPETThrT1UsMv": 134.04,

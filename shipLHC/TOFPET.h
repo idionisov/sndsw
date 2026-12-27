@@ -634,18 +634,26 @@ struct TOFPET
             }
         }
 
-        // Find T1 rising-edge crossing (timewalk) and T2 falling-edge (for FDCR check) via cached lookup tables
-        Double_t thrT1Noisy_mV = thrT1_mV;
-        if (vNoiseT_mV > 0.) {
-            thrT1Noisy_mV += gRandom->Gaus(0., vNoiseT_mV);
-        }
-        const Double_t vPeakSafe_mV = std::max(thrT1_mV + 1e-3, vPeak_mV);
-        const Double_t tT1 = FindRisingCrossing(std::clamp(thrT1Noisy_mV / vPeakSafe_mV, 0.0, 0.999));
-        if (requireT2 && t1DelayNs > 0.) {
-            const Double_t tT2Fall = FindFallingCrossing(std::clamp(thrT2_mV / std::max(thrT2_mV + 1e-3, vPeakSafe_mV), 0.0, 0.999));
-            if (tT1 + t1DelayNs > tT2Fall) {
-                return hit; // FDCR rejection when delayed T1 misses T2 falling edge
+        // Find T1 rising-edge crossing (timewalk) and T2 rising/falling-edge crossings along the
+        // pre-saturation pulse vSat * tanh(vPeakUnclipped * shape(t) / vSat) + vNoise, matching DigitizeWaveform().
+        const Double_t vSatSafe_mV = std::max(1.0, vSat_mV);
+        const Double_t effThrT1_mV = std::max(0.0, thrT1_mV - vNoiseDraw_mV);
+        const Double_t vLinReq1_mV = vSatSafe_mV * std::atanh(std::clamp(effThrT1_mV / vSatSafe_mV, 0.0, 0.9999));
+        const Double_t vPeakSafeLin_mV = std::max(vLinReq1_mV + 1e-3, vPeakUnclipped_mV);
+        const Double_t tT1 = FindRisingCrossing(std::clamp(vLinReq1_mV / vPeakSafeLin_mV, 0.0, 0.999));
+        Double_t tQStart = tT1;
+        if (requireT2) {
+            const Double_t effThrT2_mV = std::max(0.0, thrT2_mV - vNoiseDraw_mV);
+            const Double_t vLinReq2_mV = vSatSafe_mV * std::atanh(std::clamp(effThrT2_mV / vSatSafe_mV, 0.0, 0.9999));
+            const Double_t normThr2 = std::clamp(vLinReq2_mV / std::max(vLinReq2_mV + 1e-3, vPeakUnclipped_mV), 0.0, 0.999);
+            const Double_t tT2Rise = FindRisingCrossing(normThr2);
+            if (t1DelayNs > 0.) {
+                const Double_t tT2Fall = FindFallingCrossing(normThr2);
+                if (tT1 + t1DelayNs > tT2Fall) {
+                    return hit; // FDCR rejection when delayed T1 misses T2 falling edge
+                }
             }
+            tQStart = std::max(tT1 + std::max(0.0, t1DelayNs), tT2Rise);
         }
 
         hit.accepted = kTRUE;
@@ -668,7 +676,7 @@ struct TOFPET
 
         hit.v_coarse = static_cast<uint16_t>(std::min<UInt_t>(1023U, qdcIntgCycles));
         const Double_t qdcLSB_pC = qdcBaseLSB_pC / std::max(1e-3, g_q);
-        const Double_t gatedChargePC = chargePC * QDCGateFraction(tT1);
+        const Double_t gatedChargePC = chargePC * QDCGateFraction(tQStart);
         Double_t qdcVal = gatedChargePC / qdcLSB_pC;
         const Double_t xQDC = static_cast<Double_t>(hit.v_coarse) - EvalTDCFraction(hit.t_fine);
         const Double_t qdcBase = EvalQDCBaseline(xQDC);
