@@ -27,7 +27,7 @@ public:
 
 private:
   //Function I need later for ordering the mc points
-  std::vector<int> OrderedIds(const std::vector<double>& times, double firstTime) const;
+  std::vector<long long> OrderedIds(const std::vector<double>& times, double firstTime) const;
   
   //Function that does all the processing
   void ProcessEvent();
