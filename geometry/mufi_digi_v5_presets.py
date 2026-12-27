@@ -150,6 +150,10 @@ def _build_v5_conf_dict(profile):
 
     pars["OpticalScaleDsV"] = float(p["k_dsv"])
     pars["QdcOffsetDsV"] = float(p["off_dsv"])
+    if "ds_v_att_len_cm" in p and p["ds_v_att_len_cm"] is not None:
+        pars["DsVAttenuationLength"] = float(p["ds_v_att_len_cm"]) * u.cm
+    if "ds_v_far_mirror_refl" in p and p["ds_v_far_mirror_refl"] is not None:
+        pars["DownstreamVFarMirrorReflectivity"] = float(p["ds_v_far_mirror_refl"])
 
     dead = payload.get("dead_non_sm_channels", [])
     pars["MaskedChannels"] = ",".join(f"{int(d)}:{int(ch)}" for d, ch in dead)

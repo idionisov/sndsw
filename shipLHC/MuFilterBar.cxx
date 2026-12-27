@@ -134,6 +134,7 @@ MuFilterBar MuFilterBar::FromDetID(const MuFilter& det, Int_t detID)
         bar.wallReflectivity = det.GetConfParOr("MuFilter/DownstreamWallReflectivity", 0.9956f);
         if (detID % 1000 > 59) {
             bar.farMirrorRefl = det.GetConfParOr("MuFilter/DownstreamVFarMirrorReflectivity", 0.90f);
+            bar.attLength = det.GetConfParOr("MuFilter/DsVAttenuationLength", bar.attLength * Float_t(ShipUnit::cm)) / ShipUnit::cm;
         } else {
             bar.farMirrorRefl = det.GetConfParOr("MuFilter/DownstreamHFarMirrorReflectivity", 0.40f);
         }
@@ -191,7 +192,7 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
     const Double_t d = std::max(0., distCm);
     if (length > 0. && d <= length) {
         if (fLUTLeft.empty() || fLUTLength != length || fLUTWallR != wallReflectivity || fLUTFarR != farMirrorRefl
-            || fLUTRoundTrips != nRoundTrips) {
+            || fLUTAttLen != attLength || fLUTRoundTrips != nRoundTrips) {
             constexpr Int_t nGrid = 101;
             fLUTLeft.resize(nGrid);
             fLUTRight.resize(nGrid);
@@ -205,6 +206,7 @@ LightTransportResult MuFilterBar::Transport(Double_t distCm, Double_t visibleEne
             fLUTLength = length;
             fLUTWallR = wallReflectivity;
             fLUTFarR = farMirrorRefl;
+            fLUTAttLen = attLength;
             fLUTRoundTrips = nRoundTrips;
         }
         const std::vector<LightTransportResult>* lut = &fLUTLeft;

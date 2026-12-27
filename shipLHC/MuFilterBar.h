@@ -99,6 +99,7 @@ class MuFilterBar
     mutable Double_t fLUTLength = -1.;
     mutable Double_t fLUTWallR = -1.;
     mutable Double_t fLUTFarR = -2.;
+    mutable Double_t fLUTAttLen = -1.;
     mutable Int_t fLUTRoundTrips = -1;
 };
 
