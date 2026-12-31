@@ -18,6 +18,7 @@ sndsw
     - [Example scripts for accessing the raw data and making histograms](#example-scripts-for-accessing-the-raw-data-and-making-histograms)
     - [simple 2d event display with Scifi tracking](#simple-2d-event-display-with-scifi-tracking)
 - [Development](#development)
+    - [Python code and ROOT 6.40 and newer](#python-code-and-root-640-and-newer)
     - [How to keep branches up to date](#how-to-keep-branches-up-to-date)
     - [How to contribute code](#how-to-contribute-code)
 - [Docker Instructions](#docker-instructions)
