@@ -125,90 +125,97 @@ If you modify `sndsw`, simply repeat step 4 from `sndsw`'s parent directory.
 
 ## On systems without access to CVMFS
 
-Commands are similar to the previous case, but without access to CVMFS you need to build the required packages from source.
+Without CVMFS, aliBuild builds `sndsw` and its dependencies (ROOT, Geant4,
+FairRoot, GENIE, Pythia, ...) from source with the recipes in
+[snddist](https://github.com/idionisov/snddist). Only a few basic packages come
+from the system. Python is not built: it comes from a Python virtual environment
+(venv), which also holds aliBuild and the Python modules `sndsw` uses. Use the
+newest Python your system offers (3.11 or newer, as required by ROOT 6.42).
 
-1. Install all requirements:
-    - For Debian-based distributions:
-        ```sh
-        sudo apt update
-        sudo apt upgrade
-        sudo apt install -y \
-          build-essential gfortran cmake \
-          autoconf automake libtool libtool-bin pkg-config autopoint texinfo gettext \
-          bison flex libbz2-dev libncurses-dev libglu1-mesa-dev \
-          libx11-dev libxpm-dev libxext-dev libxft-dev \
-          libfreetype6-dev libxml2-dev libpng-dev libssl-dev \
-          liblzma-dev libgsl-dev libzmq3-dev libfabric-dev \
-          python3-wheel libcurl4-openssl-dev uuid gtk-doc-tools \
-          libxmu-dev libxpm-dev libfabric-bin python3-distutils-extra \
-          gcc-11 g++-11 python3-virtualenv libnsl-dev libxxhash-dev \
-          libzstd-dev liblzma-dev libglew-dev libcfitsio-dev libblas-dev \
-          libopenblas-dev
+The [snddist README](https://github.com/idionisov/snddist#building-sndsw) has
+the details. In short:
 
-        # Make sure python dvelopment tools and virtial environmnets are installed
-        sudo apt install python3 python3-venv python3-dev
+1. Install the system requirements (a compiler, Perl, Python headers, X11/OpenGL
+   headers, Kerberos, ncurses and Environment Modules):
+    - Fedora:
+        ```bash
+        sudo dnf install -y gcc-c++ gcc-gfortran make git curl rsync patch bison flex perl \
+          python3.15-devel libX11-devel libXpm-devel libXft-devel libXext-devel \
+          mesa-libGL-devel mesa-libGLU-devel krb5-devel ncurses-devel environment-modules
         ```
-    - For RHEL9-based distributions (not tested yet):
-        ```sh
-        sudo dnf update -y
-
-        # Install EPEL (Extra Packages for Enterprise Linux)
-        sudo dnf install -y epel-release
-
-        # Enable CRB (CodeReady Builder) - required for many -devel packages
-        sudo dnf config-manager --set-enabled crb
-
-        sudo dnf install -y \
-            gcc gcc-c++ gcc-gfortran cmake make git \
-            autoconf automake libtool pkgconf-pkg-config gettext texinfo \
-            bison flex \
-            bzip2-devel ncurses-devel mesa-libGLU-devel \
-            libX11-devel libXpm-devel libXext-devel libXft-devel \
-            freetype-devel libxml2-devel libpng-devel openssl-devel \
-            xz-devel gsl-devel zeromq-devel libfabric-devel \
-            libcurl-devel libuuid-devel gtk-doc \
-            libXmu-devel python3-devel libnsl2-devel xxhash-devel \
-            libzstd-devel glew-devel cfitsio-devel \
-            openblas-devel
+    - AlmaLinux / RHEL 9 and 10 (everything is in BaseOS/AppStream, no EPEL or CRB needed):
+        ```bash
+        sudo dnf install -y gcc-c++ gcc-gfortran make git curl rsync patch bison flex perl \
+          python3.14-devel libX11-devel libXpm-devel libXft-devel libXext-devel \
+          mesa-libGL-devel mesa-libGLU-devel krb5-devel ncurses-devel environment-modules
         ```
-1. Clone the [snddist](https://github.com/idionisov/snddist), which containts the recipes to build `sndsw` and it's dependencies:
+        The default `python3` (3.9 on EL9, 3.12 on EL10) is not used. EL9 ships
+        GCC 11; see the snddist README if it fails to compile something.
+    - Debian/Ubuntu (replace `3.X` with the newest Python your release ships):
+        ```bash
+        sudo apt install -y g++ gfortran make git curl rsync patch bison flex perl \
+          python3.X-dev python3.X-venv libx11-dev libxpm-dev libxft-dev libxext-dev \
+          libgl-dev libglu1-mesa-dev libkrb5-dev libncurses-dev environment-modules
+        ```
+
+2. Create a working directory and clone [snddist](https://github.com/idionisov/snddist)
+   (the recipes) and, if you want to modify it, `sndsw`. A `sndsw` checkout
+   next to `snddist` is built as an aliBuild development package, so your local
+   changes are compiled.
     ```bash
+    mkdir sndlhc && cd sndlhc
     git clone https://github.com/idionisov/snddist.git
-    ```
-2.  If you don't want to modify the sndsw package, skip step 2:
-    ```bash
-    git clone https://github.com/idionisov/sndsw
-    ```
-    This gives you by default the master branch of the software. In case, you want to use a specific branch:
-    ```bash
-    cd sndsw
-    git checkout <branch>
-    cd ..
+    git clone https://github.com/idionisov/sndsw    # optional, add -b <branch> for a branch
     ```
 
-3. Install [aliBuild](https://github.com/alisw/alibuild)
-    ``` bash
-    # Remove --user if you'll be using a virtual python environment for sndsw
-    pip3 install --user alibuild
-    ```
-    and make sure that it is in your $PATH, or if you are administrator:
-    ``` bash
-    sudo pip3 install alibuild
+3. Create the Python virtual environment and install aliBuild into it.
+   `PY` is the Python you installed in step 1:
+    ```bash
+    PY=python3.15        # python3.14 on AlmaLinux/RHEL 9 and 10, python3.X on Debian/Ubuntu
+    $PY -m venv venv
+    source venv/bin/activate
+    # python3-config is not part of a venv; point it at the matching Python
+    ln -sf "$(command -v $PY-config)" venv/bin/python3-config
+    pip install --upgrade pip alibuild
     ```
 
-4. Build the software using aliBuild
+4. Build (with the venv active):
     ```bash
-    aliBuild build sndsw -c snddist --default release
+    aliBuild build sndsw -c snddist --defaults release -j 2
     ```
-    If you run into any problems, `aliDoctor` can help determine what the problem is.
-5. Load the environment
+    The first build takes several hours. ROOT needs about 4 GB of RAM per
+    parallel job, so choose `-j` accordingly (`-j 2` on a 16 GB machine).
+    If the build is interrupted, run the same command again. Packages that are
+    already built are reused, but the interrupted package starts again from the
+    beginning. If something fails, `aliDoctor sndsw -c snddist --defaults release`
+    shows what is taken from the system and what is missing. The log of a
+    failed package is in `sw/BUILD/<package>-latest/log`.
+
+    The Python version of the venv is part of the package hashes: creating the
+    venv with another Python version rebuilds everything that depends on Python.
+
+5. Load the environment. aliBuild and `alienv` live in the venv, so activate it
+   first. Loading `sndsw` activates the venv it was built with.
     ```bash
+    cd sndlhc
+    source venv/bin/activate
     alienv enter sndsw/latest
     ```
+    From another directory, or in batch jobs (e.g. HTCondor), point `alienv`
+    at the aliBuild work directory:
+    ```bash
+    source /path/to/sndlhc/venv/bin/activate
+    export ALIBUILD_WORK_DIR=/path/to/sndlhc/sw
+    eval $(alienv load sndsw/latest --no-refresh)
+    ```
+
+If you modify `sndsw`, repeat step 4 from the `sndlhc` directory: only `sndsw`
+is rebuilt.
 
 # Run instructions
 
- Set up the bulk of the environment from CVMFS.
+ Set up the bulk of the environment from CVMFS (only for builds on top of
+ CVMFS; for a build without CVMFS, activate its venv instead, see step 5 above).
 
  ```bash
  source /cvmfs/sndlhc.cern.ch/SNDLHC-2025/Oct7/setUp.sh
@@ -300,6 +307,24 @@ Two methods implemented, hitMaps(Nev = -1) and eventTime().
 All packages are managed in Git and GitHub. Please either use the web interface to create pull requests or issues, or [send patches via email](https://git-send-email.io/).
 
 If your changes would also benefit [FairShip](https://github.com/ShipSoft/FairShip), please consider making a pull-request for your changes there. We can then pick up the changes from FairShip automatically.
+
+## Python code and ROOT 6.40 and newer
+
+PyROOT changed in ROOT 6.40 to 6.42 in ways that break existing `sndsw` scripts.
+`python/sndswRootCompat.py` restores the old behaviour. It is applied
+automatically on the first `import ROOT` by `python/sitecustomize.py`,
+because the `sndsw` environment puts `python/` on `PYTHONPATH`. It restores:
+
+- **Object ownership:** objects passed to C++, such as
+  `run.SetSink(ROOT.FairRootFileSink(f))`, detectors and tasks, are owned by
+  C++ again. Otherwise Python deletes them too and the job crashes. ROOT 6.44
+  removes the switch used for this, so new code should release such objects
+  explicitly with `ROOT.SetOwnership(obj, False)`.
+- **Attribute access:** `f.cbmsim` works again. ROOT 6.42 only supports
+  `f["cbmsim"]` or `f.Get("cbmsim")`, which new code should prefer.
+- **Integer parameters:** Python integers passed to the detectors'
+  `SetConfPar` go to the `Int_t` overload again. Otherwise integer geometry
+  parameters read back as 0 and the detectors are built empty.
 
 ## How to keep branches up to date
 
