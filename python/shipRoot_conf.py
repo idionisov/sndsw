@@ -1,4 +1,5 @@
 import ROOT
+import sndswRootCompat  # noqa: F401  (ROOT >= 6.40, see module)
 import atexit
 import sys
 import os

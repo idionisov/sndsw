@@ -55,7 +55,7 @@ class FixedTargetGenerator : public FairGenerator
   Pythia8::Pythia* GetPythiaN() {return fPythiaN;}
  private:
   
- Pythia8::RndmEngine* fRandomEngine;  //!
+ Pythia8::RndmEnginePtr fRandomEngine;
    
  protected:
 

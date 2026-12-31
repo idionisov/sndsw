@@ -155,6 +155,9 @@ endif()
 
 find_package2(PUBLIC FairRoot REQUIRED)
 
+# FairLogger's exported target links fmt::fmt (a static libfmt.a), so fmt has
+# to be found first for FairLogger::FairLogger to be usable.
+find_package2(PUBLIC fmt REQUIRED)
 find_package2(PUBLIC FairLogger REQUIRED)
 
 IF(DEFINED ${BOOST_ROOT})

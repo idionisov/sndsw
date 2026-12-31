@@ -77,7 +77,7 @@ class DPPythia8Generator : public FairGenerator
   //Pythia8::Pythia* fPythiaHadDecay;             //!
  private:
   
- Pythia8::RndmEngine* fRandomEngine;  //!
+ Pythia8::RndmEnginePtr fRandomEngine;  //!
    
  protected:
 

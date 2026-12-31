@@ -73,7 +73,7 @@ class HNLPythia8Generator : public FairGenerator
   Pythia8::Pythia* fPythia;             //!
  private:
   
-  Pythia8::RndmEngine* fRandomEngine;  //!
+  Pythia8::RndmEnginePtr fRandomEngine;
   
  protected:
 
